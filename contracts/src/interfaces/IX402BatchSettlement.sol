@@ -39,7 +39,9 @@ interface IX402BatchSettlement {
     ) external;
 
     /// @notice Applies a batch of voucher claims. Caller must be the receiver or receiver authorizer of every row.
-    function claim(VoucherClaim[] calldata voucherClaims) external;
+    function claim(
+        VoucherClaim[] calldata voucherClaims
+    ) external;
 
     /// @notice Transfers claimed-but-unsettled tokens to `receiver`. Permissionless.
     function settle(address receiver, address token) external;
@@ -51,20 +53,26 @@ interface IX402BatchSettlement {
     function initiateWithdraw(ChannelConfig calldata config, uint128 amount) external;
 
     /// @notice Completes a timed withdrawal after the channel's `withdrawDelay`.
-    function finalizeWithdraw(ChannelConfig calldata config) external;
+    function finalizeWithdraw(
+        ChannelConfig calldata config
+    ) external;
 
     /// @notice The chain- and deployment-bound identifier of a channel.
-    function getChannelId(ChannelConfig calldata config) external view returns (bytes32);
+    function getChannelId(
+        ChannelConfig calldata config
+    ) external view returns (bytes32);
 
     /// @notice EIP-712 digest the payer side signs to authorize claims up to `maxClaimableAmount`.
     function getVoucherDigest(bytes32 channelId, uint128 maxClaimableAmount) external view returns (bytes32);
 
     /// @notice Escrowed balance and cumulative claimed amount for a channel.
-    function channels(bytes32 channelId) external view returns (uint128 balance, uint128 totalClaimed);
+    function channels(
+        bytes32 channelId
+    ) external view returns (uint128 balance, uint128 totalClaimed);
 
     /// @notice Cumulative claimed and settled amounts for a `(receiver, token)` pair.
-    function receivers(address receiver, address token)
-        external
-        view
-        returns (uint128 totalClaimed, uint128 totalSettled);
+    function receivers(
+        address receiver,
+        address token
+    ) external view returns (uint128 totalClaimed, uint128 totalSettled);
 }
