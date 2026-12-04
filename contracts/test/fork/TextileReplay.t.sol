@@ -5,8 +5,10 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {CeloAddresses} from "../../src/CeloAddresses.sol";
+import {Inbox} from "../../src/Inbox.sol";
 import {PayoutAccount} from "../../src/PayoutAccount.sol";
 import {VenueRegistry} from "../../src/VenueRegistry.sol";
+import {IX402BatchSettlement} from "../../src/interfaces/IX402BatchSettlement.sol";
 import {VenueSwap} from "../../src/libraries/VenueSwap.sol";
 import {Routes} from "../helpers/Routes.sol";
 
@@ -117,7 +119,7 @@ contract TextileReplayTest is Test {
         VenueRegistry registry = new VenueRegistry(address(this));
         registry.setVenue(REACTOR, REACTOR, true);
 
-        vm.etch(fill.taker, address(new PayoutAccount(registry)).code);
+        vm.etch(fill.taker, address(new PayoutAccount(registry, IX402BatchSettlement(CeloAddresses.SETTLEMENT))).code);
         account = PayoutAccount(fill.taker);
         account.initialize(
             PayoutAccount.Config({
@@ -127,7 +129,8 @@ contract TextileReplayTest is Test {
                 payoutToken: CNGN,
                 bridgeToken: IERC20(address(0)),
                 routes: Routes.single(USDT, CNGN, 1400e18)
-            })
+            }),
+            Inbox(makeAddr("inbox"))
         );
     }
 

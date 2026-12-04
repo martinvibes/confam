@@ -32,6 +32,25 @@ contract MockVenue {
         tokenOut.safeTransfer(msg.sender, amountOut);
     }
 
+    /// @dev Takes the input and pays the proceeds to someone other than the caller, as a router lets its
+    ///      calldata name any recipient.
+    function fillTo(IERC20 tokenIn, uint256 amountIn, IERC20 tokenOut, uint256 amountOut, address to) external {
+        tokenIn.safeTransferFrom(msg.sender, address(this), amountIn);
+        tokenOut.safeTransfer(to, amountOut);
+    }
+
+    /// @dev Takes the input, pays nothing, and makes an arbitrary call in the middle. It models a venue that
+    ///      runs foreign code during a fill, for example through a token whose transfer function has a hook.
+    function fillAndCall(IERC20 tokenIn, uint256 amountIn, address target, bytes calldata data) external {
+        tokenIn.safeTransferFrom(msg.sender, address(this), amountIn);
+        (bool ok, bytes memory returndata) = target.call(data);
+        if (!ok) {
+            assembly ("memory-safe") {
+                revert(add(returndata, 0x20), mload(returndata))
+            }
+        }
+    }
+
     function fail() external pure {
         revert VenueDown();
     }

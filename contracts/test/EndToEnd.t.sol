@@ -25,6 +25,7 @@ contract EndToEndTest is Test {
     VenueRegistry internal registry;
     PayoutAccountFactory internal factory;
     PayoutAccount internal account;
+    address internal inbox;
     MockVenue internal venue;
     MockTether internal tether;
     IERC20 internal usdt;
@@ -51,7 +52,7 @@ contract EndToEndTest is Test {
         settlement = IX402BatchSettlement(address(new x402BatchSettlement()));
         collector = new WalletDepositCollector(settlement);
         registry = new VenueRegistry(address(this));
-        factory = new PayoutAccountFactory(registry);
+        factory = new PayoutAccountFactory(registry, settlement);
         venue = new MockVenue();
         registry.setVenue(address(venue), address(venue), true);
 
@@ -61,24 +62,24 @@ contract EndToEndTest is Test {
         tether.mint(buyer, 10_000_000);
         ngn.mint(address(venue), 1_000_000_000e6);
 
-        account = PayoutAccount(
-            factory.create(
-                PayoutAccount.Config({
-                    owner: seller,
-                    operator: sellerServer,
-                    recipient: sellerWallet,
-                    payoutToken: IERC20(address(ngn)),
-                    bridgeToken: IERC20(address(0)),
-                    routes: Routes.single(usdt, IERC20(address(ngn)), 1400e18)
-                }),
-                bytes32(0)
-            )
+        (address accountAddress, address inboxAddress) = factory.create(
+            PayoutAccount.Config({
+                owner: seller,
+                operator: sellerServer,
+                recipient: sellerWallet,
+                payoutToken: IERC20(address(ngn)),
+                bridgeToken: IERC20(address(0)),
+                routes: Routes.single(usdt, IERC20(address(ngn)), 1400e18)
+            }),
+            bytes32(0)
         );
+        account = PayoutAccount(accountAddress);
+        inbox = inboxAddress;
 
         config = IX402BatchSettlement.ChannelConfig({
             payer: buyer,
             payerAuthorizer: voucherSigner,
-            receiver: address(account),
+            receiver: inbox,
             receiverAuthorizer: sellerServer,
             token: address(usdt),
             withdrawDelay: 15 minutes,
@@ -90,6 +91,13 @@ contract EndToEndTest is Test {
         tether.approve(address(collector), DEPOSIT);
         channelId = collector.deposit(config, DEPOSIT);
         vm.stopPrank();
+    }
+
+    function _tokens(
+        IERC20 token
+    ) internal pure returns (IERC20[] memory tokens) {
+        tokens = new IERC20[](1);
+        tokens[0] = token;
     }
 
     function _claim(
@@ -111,10 +119,16 @@ contract EndToEndTest is Test {
     function test_tab_depositVoucherClaimSettlePayout() public {
         _claim(EARNED);
 
-        // Anyone may sweep a receiver's claimed funds to it.
+        // Anyone may sweep a receiver's claimed funds to it. They land in the seller's inbox.
         vm.prank(anyone);
-        settlement.settle(address(account), address(usdt));
+        settlement.settle(inbox, address(usdt));
+        assertEq(usdt.balanceOf(inbox), EARNED);
+
+        // The seller's agent brings them into the payout account, outside any swap.
+        vm.prank(sellerServer);
+        account.collect(_tokens(usdt));
         assertEq(usdt.balanceOf(address(account)), EARNED);
+        assertEq(usdt.balanceOf(inbox), 0);
 
         VenueSwap.Call memory fill = VenueSwap.Call({
             target: address(venue),
@@ -150,7 +164,9 @@ contract EndToEndTest is Test {
         _claim(EARNED);
         _claim(EARNED + 500_000);
 
-        settlement.settle(address(account), address(usdt));
+        // collect settles the inbox's claimed funds itself, so no separate settle is needed.
+        vm.prank(sellerServer);
+        account.collect(_tokens(usdt));
 
         assertEq(usdt.balanceOf(address(account)), EARNED + 500_000);
     }

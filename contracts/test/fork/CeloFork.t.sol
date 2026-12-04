@@ -29,6 +29,7 @@ contract CeloForkTest is Test {
     bool internal forked;
     WalletDepositCollector internal collector;
     PayoutAccount internal account;
+    address internal inbox;
     MockVenue internal venue;
 
     address internal buyer = makeAddr("buyer");
@@ -61,24 +62,24 @@ contract CeloForkTest is Test {
         VenueRegistry registry = new VenueRegistry(address(this));
         registry.setVenue(address(venue), address(venue), true);
 
-        account = PayoutAccount(
-            new PayoutAccountFactory(registry).create(
-                PayoutAccount.Config({
-                    owner: seller,
-                    operator: sellerServer,
-                    recipient: sellerWallet,
-                    payoutToken: CNGN,
-                    bridgeToken: IERC20(address(0)),
-                    routes: Routes.single(USDT, CNGN, 1000e18)
-                }),
-                bytes32(0)
-            )
+        (address accountAddress, address inboxAddress) = new PayoutAccountFactory(registry, SETTLEMENT).create(
+            PayoutAccount.Config({
+                owner: seller,
+                operator: sellerServer,
+                recipient: sellerWallet,
+                payoutToken: CNGN,
+                bridgeToken: IERC20(address(0)),
+                routes: Routes.single(USDT, CNGN, 1000e18)
+            }),
+            bytes32(0)
         );
+        account = PayoutAccount(accountAddress);
+        inbox = inboxAddress;
 
         config = IX402BatchSettlement.ChannelConfig({
             payer: buyer,
             payerAuthorizer: voucherSigner,
-            receiver: address(account),
+            receiver: inbox,
             receiverAuthorizer: sellerServer,
             token: address(USDT),
             withdrawDelay: 15 minutes,
@@ -131,8 +132,13 @@ contract CeloForkTest is Test {
         vm.prank(sellerServer);
         SETTLEMENT.claim(claims);
 
-        SETTLEMENT.settle(address(account), address(USDT));
+        // Earnings settle into the inbox on the real contract, and collect brings them into the account.
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = USDT;
+        vm.prank(sellerServer);
+        account.collect(tokens);
         assertEq(USDT.balanceOf(address(account)), earned);
+        assertEq(USDT.balanceOf(inbox), 0);
 
         uint256 naira = uint256(earned) * 1447;
         VenueSwap.Call memory fill = VenueSwap.Call({

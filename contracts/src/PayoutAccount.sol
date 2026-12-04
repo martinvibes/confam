@@ -6,16 +6,20 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
+import {Inbox} from "./Inbox.sol";
 import {VenueRegistry} from "./VenueRegistry.sol";
+import {IX402BatchSettlement} from "./interfaces/IX402BatchSettlement.sol";
 import {VenueSwap} from "./libraries/VenueSwap.sol";
 
 /// @title PayoutAccount
-/// @notice A seller's receiving account for x402 batch-settlement earnings. It converts what it receives into
-///         the seller's currency and forwards it to the seller.
+/// @notice A seller's payout account for x402 batch-settlement earnings. It converts what the seller earned
+///         into the seller's currency and forwards it to the seller.
 ///
-/// @dev Deployed as a minimal-proxy clone per seller by `PayoutAccountFactory` and named as the `receiver` of
-///      the seller's payment channels. `x402BatchSettlement.settle` sweeps a receiver's claimed funds in one
-///      transfer, so a receiver address must belong to exactly one seller.
+/// @dev Deployed as a minimal-proxy clone per seller by `PayoutAccountFactory`, together with an `Inbox`.
+///      The inbox, not this account, is the `receiver` of the seller's payment channels. Earnings reach this
+///      account only through `collect`, which cannot run during a swap. That matters because a swap is
+///      judged by this account's balance changes: nothing but the swap itself, or a third party giving
+///      money away, can change those balances while a venue call is in progress. See `Inbox`.
 ///
 ///      Buyers may pay in more than one token, and an FX venue may only trade one of them against the seller's
 ///      currency. On Celo, Textile FX quotes cNGN against USD₮ but not against USDC. So a conversion can take
@@ -78,6 +82,11 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
 
     /// @notice The venue allowlist shared by all accounts created from this implementation.
     VenueRegistry public immutable REGISTRY;
+    /// @notice The x402 batch-settlement contract the seller's channels live on.
+    IX402BatchSettlement public immutable SETTLEMENT;
+
+    /// @notice Where the seller's earnings arrive before this account collects them.
+    Inbox public inbox;
 
     /// @notice Controls the configuration.
     address public owner;
@@ -100,6 +109,8 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
     );
     /// @notice Emitted when input was converted into the bridge token and kept in the account.
     event Exchanged(address indexed tokenIn, uint256 spent, address indexed tokenOut, uint256 received);
+    /// @notice Emitted when earnings were moved from the inbox into the account.
+    event Collected(address indexed token, uint256 amount);
     /// @notice Emitted when a token was sent to the recipient without conversion.
     event Forwarded(address indexed token, uint256 amount, address indexed recipient);
     /// @notice Emitted when a route's floor is set, including at initialization. Zero removes the route.
@@ -143,18 +154,19 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
     }
 
     /// @param registry The venue allowlist. Fixed for every clone of this implementation.
-    constructor(
-        VenueRegistry registry
-    ) {
+    /// @param settlement The x402 batch-settlement contract. Fixed for every clone of this implementation.
+    constructor(VenueRegistry registry, IX402BatchSettlement settlement) {
         REGISTRY = registry;
+        SETTLEMENT = settlement;
         _disableInitializers();
     }
 
     /// @notice Sets the account's configuration. Callable once, by the factory in the creating transaction.
-    function initialize(
-        Config calldata config
-    ) external initializer {
-        if (config.owner == address(0)) revert ZeroAddress();
+    /// @param config The seller's configuration.
+    /// @param inbox_ The inbox created alongside this account.
+    function initialize(Config calldata config, Inbox inbox_) external initializer {
+        if (config.owner == address(0) || address(inbox_) == address(0)) revert ZeroAddress();
+        inbox = inbox_;
         _setRecipient(config.recipient);
         _setPayoutToken(config.payoutToken);
         _setBridgeToken(config.bridgeToken);
@@ -166,6 +178,24 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         emit OwnershipTransferred(address(0), config.owner);
         operator = config.operator;
         emit OperatorSet(config.operator);
+    }
+
+    /// @notice Brings the seller's earnings into the account: settles each token's claimed funds into the
+    ///         inbox, then moves the inbox's balance here.
+    /// @dev Shares the reentrancy lock with `payout` and `exchange`, so it cannot run during a swap. That is
+    ///      what keeps incoming earnings from being counted as a swap's proceeds.
+    /// @param tokens The tokens to collect.
+    /// @return amounts The amount of each token that arrived in the account.
+    function collect(
+        IERC20[] calldata tokens
+    ) external onlyOperator nonReentrant returns (uint256[] memory amounts) {
+        Inbox from = inbox;
+        amounts = new uint256[](tokens.length);
+        for (uint256 i = 0; i < tokens.length; ++i) {
+            SETTLEMENT.settle(address(from), address(tokens[i]));
+            amounts[i] = from.sweep(tokens[i]);
+            emit Collected(address(tokens[i]), amounts[i]);
+        }
     }
 
     /// @notice Converts up to `amountIn` of `tokenIn` into the payout token and sends the proceeds to the recipient.

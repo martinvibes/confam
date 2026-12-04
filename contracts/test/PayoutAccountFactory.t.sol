@@ -5,9 +5,11 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Errors} from "@openzeppelin/contracts/utils/Errors.sol";
 
+import {Inbox} from "../src/Inbox.sol";
 import {PayoutAccount} from "../src/PayoutAccount.sol";
 import {PayoutAccountFactory} from "../src/PayoutAccountFactory.sol";
 import {VenueRegistry} from "../src/VenueRegistry.sol";
+import {IX402BatchSettlement} from "../src/interfaces/IX402BatchSettlement.sol";
 import {Routes} from "./helpers/Routes.sol";
 
 contract PayoutAccountFactoryTest is Test {
@@ -21,7 +23,7 @@ contract PayoutAccountFactoryTest is Test {
 
     function setUp() public {
         registry = new VenueRegistry(makeAddr("registryOwner"));
-        factory = new PayoutAccountFactory(registry);
+        factory = new PayoutAccountFactory(registry, IX402BatchSettlement(makeAddr("settlement")));
     }
 
     function _config() internal view returns (PayoutAccount.Config memory) {
@@ -36,11 +38,16 @@ contract PayoutAccountFactoryTest is Test {
     }
 
     function test_create_addressMatchesPredict() public {
-        address predicted = factory.predict(_config(), bytes32(uint256(7)));
+        (address predicted, address predictedInbox) = factory.predict(_config(), bytes32(uint256(7)));
 
         vm.expectEmit(true, true, true, true, address(factory));
-        emit PayoutAccountFactory.AccountCreated(predicted, seller, recipient, token);
-        address account = factory.create(_config(), bytes32(uint256(7)));
+        emit PayoutAccountFactory.AccountCreated(predicted, seller, recipient, predictedInbox, token);
+        (address account, address inbox) = factory.create(_config(), bytes32(uint256(7)));
+
+        assertEq(inbox, predictedInbox);
+        assertTrue(inbox != account);
+        assertEq(Inbox(inbox).account(), account);
+        assertEq(address(PayoutAccount(account).inbox()), inbox);
 
         assertEq(account, predicted);
         assertEq(PayoutAccount(account).owner(), seller);
@@ -59,7 +66,12 @@ contract PayoutAccountFactoryTest is Test {
         PayoutAccount.Config memory hijacked = _config();
         hijacked.recipient = makeAddr("attacker");
 
-        assertTrue(factory.predict(_config(), bytes32(0)) != factory.predict(hijacked, bytes32(0)));
-        assertTrue(factory.predict(_config(), bytes32(0)) != factory.predict(_config(), bytes32(uint256(1))));
+        (address account, address inbox) = factory.predict(_config(), bytes32(0));
+        (address hijackedAccount, address hijackedInbox) = factory.predict(hijacked, bytes32(0));
+        (address saltedAccount,) = factory.predict(_config(), bytes32(uint256(1)));
+
+        assertTrue(account != hijackedAccount);
+        assertTrue(inbox != hijackedInbox, "the address a seller advertises commits to the configuration too");
+        assertTrue(account != saltedAccount);
     }
 }

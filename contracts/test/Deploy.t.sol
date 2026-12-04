@@ -21,6 +21,7 @@ contract DeployTest is Test {
         assertFalse(registry.isVenue(CeloAddresses.TEXTILE_REACTOR, CeloAddresses.TEXTILE_VAULT_EXECUTOR));
 
         assertEq(address(PayoutAccount(factory.IMPLEMENTATION()).REGISTRY()), address(registry));
+        assertEq(address(PayoutAccount(factory.IMPLEMENTATION()).SETTLEMENT()), CeloAddresses.SETTLEMENT);
         assertEq(address(collector.SETTLEMENT()), CeloAddresses.SETTLEMENT);
     }
 }

@@ -30,7 +30,7 @@ contract Deploy is Script {
         registry.setVenue(CeloAddresses.TEXTILE_VAULT_EXECUTOR, CeloAddresses.TEXTILE_VAULT_EXECUTOR, true);
         registry.setVenue(CeloAddresses.UNISWAP_ROUTER, CeloAddresses.UNISWAP_ROUTER, true);
 
-        factory = new PayoutAccountFactory(registry);
+        factory = new PayoutAccountFactory(registry, IX402BatchSettlement(CeloAddresses.SETTLEMENT));
         collector = new WalletDepositCollector(IX402BatchSettlement(CeloAddresses.SETTLEMENT));
 
         if (registryOwner != address(0) && registryOwner != deployer) {
@@ -41,6 +41,7 @@ contract Deploy is Script {
         console2.log("VenueRegistry          ", address(registry));
         console2.log("PayoutAccountFactory   ", address(factory));
         console2.log("PayoutAccount (impl)   ", factory.IMPLEMENTATION());
+        console2.log("Inbox (impl)           ", factory.INBOX_IMPLEMENTATION());
         console2.log("WalletDepositCollector ", address(collector));
     }
 }

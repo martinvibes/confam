@@ -5,9 +5,11 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 
+import {Inbox} from "../src/Inbox.sol";
 import {PayoutAccount} from "../src/PayoutAccount.sol";
 import {PayoutAccountFactory} from "../src/PayoutAccountFactory.sol";
 import {VenueRegistry} from "../src/VenueRegistry.sol";
+import {IX402BatchSettlement} from "../src/interfaces/IX402BatchSettlement.sol";
 import {VenueSwap} from "../src/libraries/VenueSwap.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockTether} from "./mocks/MockTether.sol";
@@ -17,6 +19,7 @@ contract PayoutAccountTest is Test {
     VenueRegistry internal registry;
     PayoutAccountFactory internal factory;
     PayoutAccount internal account;
+    Inbox internal inbox;
     MockVenue internal venue;
     IERC20 internal usdt;
     MockERC20 internal usdc;
@@ -35,7 +38,7 @@ contract PayoutAccountTest is Test {
 
     function setUp() public {
         registry = new VenueRegistry(registryOwner);
-        factory = new PayoutAccountFactory(registry);
+        factory = new PayoutAccountFactory(registry, IX402BatchSettlement(makeAddr("settlement")));
         venue = new MockVenue();
         MockTether tether = new MockTether();
         usdt = IERC20(address(tether));
@@ -45,7 +48,9 @@ contract PayoutAccountTest is Test {
         vm.prank(registryOwner);
         registry.setVenue(address(venue), address(venue), true);
 
-        account = PayoutAccount(factory.create(_config(), bytes32(0)));
+        (address accountAddress, address inboxAddress) = factory.create(_config(), bytes32(0));
+        account = PayoutAccount(accountAddress);
+        inbox = Inbox(inboxAddress);
 
         tether.mint(address(account), 10e6);
         tether.mint(address(venue), 1_000_000e6);
@@ -86,18 +91,20 @@ contract PayoutAccountTest is Test {
         assertEq(account.minRateWad(usdt, IERC20(address(ngn))), FLOOR_WAD);
         assertEq(account.minRateWad(IERC20(address(usdc)), usdt), PEG_FLOOR_WAD);
         assertEq(address(account.REGISTRY()), address(registry));
+        assertEq(address(account.inbox()), address(inbox));
+        assertEq(inbox.account(), address(account));
     }
 
     function test_initialize_revertsSecondTime() public {
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        account.initialize(_config());
+        account.initialize(_config(), inbox);
     }
 
     function test_implementation_cannotBeInitialized() public {
         PayoutAccount implementation = PayoutAccount(factory.IMPLEMENTATION());
 
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        implementation.initialize(_config());
+        implementation.initialize(_config(), inbox);
     }
 
     function test_initialize_revertsOnZeroOwner() public {
@@ -213,6 +220,79 @@ contract PayoutAccountTest is Test {
         vm.expectRevert(abi.encodeWithSelector(VenueSwap.VenueNotAllowed.selector, address(rogue), address(rogue)));
         vm.prank(operator);
         account.payout(usdt, 10e6, 0, call);
+    }
+
+    /// A router lets its calldata send the proceeds anywhere. Sent anywhere but here, they do not count.
+    function test_payout_proceedsSentElsewhereFailTheFloor() public {
+        VenueSwap.Call memory call = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fillTo, (usdt, 10e6, IERC20(address(ngn)), 10e6 * RATE, stranger))
+        });
+
+        vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RateBelowFloor.selector, 0, 10e6, FLOOR_WAD));
+        vm.prank(operator);
+        account.payout(usdt, 10e6, 0, call);
+
+        assertEq(usdt.balanceOf(address(account)), 10e6, "nothing was sold");
+        assertEq(ngn.balanceOf(stranger), 0);
+    }
+
+    /// A route from a token to itself is meaningless. Even if the owner sets one by mistake it cannot run.
+    function test_payout_aRouteFromATokenToItselfCanNeverRun() public {
+        vm.prank(seller);
+        account.setRoute(IERC20(address(ngn)), IERC20(address(ngn)), 1e18);
+        ngn.mint(address(account), 10e6);
+        VenueSwap.Call memory call = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (IERC20(address(ngn)), 10e6, IERC20(address(ngn)), 10e6))
+        });
+
+        vm.expectRevert(VenueSwap.SameToken.selector);
+        vm.prank(operator);
+        account.payout(IERC20(address(ngn)), 10e6, 0, call);
+    }
+
+    /// A floor is in base units, so it has to hold for tokens with other decimals. Rupiah has 2.
+    function test_payout_floorIsExactForA2DecimalPayoutToken() public {
+        _assertFloorIsExact(2, 18_000, 1.8e18);
+    }
+
+    /// The Argentine peso and Brazilian real stablecoins have 18.
+    function test_payout_floorIsExactForAn18DecimalPayoutToken() public {
+        _assertFloorIsExact(18, 1700, 1700e18 * 1e12);
+    }
+
+    /// Pays out 10 dollars at a floor of `rate` local units per dollar: passes at exactly the floor and
+    /// reverts one base unit short.
+    function _assertFloorIsExact(uint8 decimals, uint256 rate, uint256 floorWad) internal {
+        MockERC20 local = new MockERC20("Local", "LCL", decimals);
+        local.mint(address(venue), type(uint128).max);
+        vm.startPrank(seller);
+        account.setPayoutToken(IERC20(address(local)));
+        account.setRoute(usdt, IERC20(address(local)), floorWad);
+        vm.stopPrank();
+
+        uint256 exact = 10 * rate * 10 ** decimals;
+        VenueSwap.Call memory short = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (usdt, 10e6, IERC20(address(local)), exact - 1))
+        });
+        VenueSwap.Call memory atFloor = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (usdt, 10e6, IERC20(address(local)), exact))
+        });
+
+        vm.startPrank(operator);
+        vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RateBelowFloor.selector, exact - 1, 10e6, floorWad));
+        account.payout(usdt, 10e6, 0, short);
+        account.payout(usdt, 10e6, 0, atFloor);
+        vm.stopPrank();
+
+        assertEq(local.balanceOf(recipient), exact);
     }
 
     // ------------------------------------------------------------------- forward
@@ -367,6 +447,27 @@ contract PayoutAccountTest is Test {
         vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RouteNotSet.selector, address(other), address(usdt)));
         vm.prank(operator);
         account.exchange(IERC20(address(other)), 10e6, 0, call);
+    }
+
+    /// With a route set in both directions, the operator still cannot walk value back out of the bridge
+    /// token: `payout` is the only way to sell it, and `payout` sends everything it buys to the recipient.
+    function test_bridgeToken_canOnlyLeaveTowardsTheRecipient() public {
+        vm.startPrank(seller);
+        account.setRoute(usdt, IERC20(address(usdc)), PEG_FLOOR_WAD);
+        account.setPayoutToken(IERC20(address(usdc)));
+        vm.stopPrank();
+        usdc.mint(address(venue), 100e6);
+        VenueSwap.Call memory back = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (usdt, 10e6, IERC20(address(usdc)), 10e6))
+        });
+
+        vm.prank(operator);
+        account.payout(usdt, 10e6, 0, back);
+
+        assertEq(usdc.balanceOf(recipient), 10e6, "what was bought left the account for the recipient");
+        assertEq(usdc.balanceOf(address(account)), 10e6, "and the account kept only what it already had");
     }
 
     /// Exchanges only ever run into the bridge token and never out of it, so funds cannot be cycled
