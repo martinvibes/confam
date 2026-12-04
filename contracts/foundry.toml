@@ -24,3 +24,6 @@ int_types = "long"
 multiline_func_header = "params_first"
 quote_style = "double"
 number_underscore = "thousands"
+
+# The x402 reference contract is vendored byte-for-byte; never reformat it.
+ignore = ["test/vendor/**"]
