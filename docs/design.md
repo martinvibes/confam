@@ -1,0 +1,118 @@
+# Confam design
+
+Status: living document. Sections marked **unverified** describe behaviour read from docs or source that has not yet been exercised on Celo mainnet.
+
+## What Confam is
+
+Money held in dollars, released when the work is proven, paid out in naira.
+
+Confam is a settlement layer on Celo for two kinds of work:
+
+- **Tabs** — machine work. An agent prepays into a payment channel, pays a seller per request with signed vouchers, and the seller's earnings are collected onchain in batches and paid out in a local stablecoin such as cNGN.
+- **Jobs** — physical work. A sender funds a job, and each milestone is paid to the contractor only after a different, verified human inspector attests to it onchain.
+
+Both modes share one conversion path: a contract holds USD₮ and, at the moment it pays out, swaps on Textile FX as the taker and forwards the local stablecoin to the recipient.
+
+## Why it exists
+
+x402 lets an agent pay for a web request, but on Celo the default flow has four gaps, each documented by the teams involved:
+
+| Gap | Cause | Confam's answer |
+|---|---|---|
+| A spend cap on an Altana session key does not bound x402 payments | The payment is a signature a relay cashes; the wallet contract never sees it | Deposits are sent by the wallet itself, so the cap and allowlist are enforced onchain |
+| Sub-cent requests cost more to settle than they earn | One onchain settlement per request | Vouchers are free; one claim covers any number of requests |
+| No currency conversion in the payment path, and Textile's minimum is about $1 | The relay only submits a transfer | Earnings accumulate past the minimum and convert in one fill |
+| Hosted x402 settlements carry no attribution tag | The relay is the transaction sender | Deposit, claim and payout are our own tagged transactions |
+
+## Build on the official scheme, do not fork it
+
+x402 defines a `batch-settlement` scheme for EVM chains: a unidirectional payment channel with cumulative vouchers. Its reference contract, `x402BatchSettlement`, is deployed on Celo mainnet at the canonical address and verified. On 3 December 2026 it had zero transactions on Celo, and Celo's hosted facilitator advertises only `exact` and `upto`.
+
+Confam therefore does not implement its own channel. User funds sit in the audited reference contract, and any standard x402 client can pay a Confam seller. Confam adds the parts the scheme leaves to integrators.
+
+| Layer | Provided by | Notes |
+|---|---|---|
+| Channel escrow, vouchers, claim, settle, refund, timed withdrawal | `x402BatchSettlement` (reference contract) | `0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003` |
+| Client, server and facilitator scheme logic | `@x402/evm/batch-settlement/*` | Official SDK, 2.33.0 |
+| Deposit from the payer's own transaction | **`WalletDepositCollector`** | An `IDepositCollector`; makes wallet policy and tags apply |
+| Local-currency payout for a seller | **`PayoutAccount`** and **`PayoutAccountFactory`** | The channel's `receiver`; converts and forwards |
+| Venue allowlist and guarded swap | **`VenueRegistry`**, **`VenueSwap`** | Shared by payouts and jobs |
+| Milestone escrow with human attestation | **`ConfamJobs`** | Self Agent ID plus the ERC-8004 validation registry |
+| A batch-settlement facilitator for Celo | **`apps/facilitator`** | Official scheme classes, Celo configuration |
+| Seller and buyer kits, settlement agent | **`packages/sdk`** | Thin wrappers over the official SDK |
+
+## Contracts
+
+All contracts target Solidity 0.8.28 and the Cancun EVM (transient storage is required by the reference contract and is available on Celo).
+
+### WalletDepositCollector
+
+The reference contract funds a channel through a pluggable collector. The two reference collectors pull funds with a signature (ERC-3009 or Permit2) that a facilitator submits. A signature is invisible to a smart wallet's spend policy.
+
+`WalletDepositCollector.deposit(config, amount)` is called by the funder in their own transaction. It records, in transient storage, who is funding and a hash of the exact deposit, calls `x402BatchSettlement.deposit` naming itself as collector, and in the `collect` callback transfers the tokens from the funder to the settlement contract.
+
+- `collect` only accepts calls from the settlement contract, and only for the deposit recorded in the same transaction. Without that binding, anyone could call `x402BatchSettlement.deposit` with a channel they control and pull tokens a user had approved.
+- The funder may differ from the channel's payer (an owner can fund an agent's channel). Refunds and withdrawals always return to the payer, as the reference contract defines.
+
+### VenueRegistry and VenueSwap
+
+`VenueSwap.swap` performs a swap through an external venue using calldata supplied by the caller, and treats that calldata as untrusted:
+
+1. the `(target, spender)` pair must be allowlisted in `VenueRegistry`;
+2. the spender is approved for exactly `maxIn`, the call is made, and the approval is reset to zero;
+3. the amounts are measured as balance changes: `spent <= maxIn` and `received >= minOut`, or the transaction reverts.
+
+The allowlist is necessary and not only defence in depth. Without it a caller could name the token itself as the target and plant an approval. With it, the post-conditions bound the loss from any single call to nothing.
+
+Initial venues are Textile's `LimitOrderReactor` and `VaultOrderExecutor` on Celo. A Textile quote names which of the two is the spender.
+
+### PayoutAccount and PayoutAccountFactory
+
+`x402BatchSettlement.settle(receiver, token)` sweeps everything claimed for a receiver in one transfer, so each seller needs their own receiver address. A `PayoutAccount` is a minimal-proxy clone created by the factory at an address that commits to its initial configuration.
+
+Invariant: tokens leave a `PayoutAccount` only (a) to its `recipient`, or (b) to an allowlisted venue inside a swap that returns at least the owner's rate floor.
+
+- `payout(tokenIn, amountIn, minOut, call)` — operator or owner. Converts and forwards to the recipient. Requires `received * 1e18 >= spent * minRateWad`.
+- `forward(token, amount)` — operator or owner. Sends a token to the recipient unconverted, for totals under a venue's minimum.
+- Owner-only setters for operator, recipient, payout token and rate floor.
+
+The account holds the seller's USD₮ between `settle` and `payout`. That matters for Textile: a firm quote is only issued to a taker that holds the sell token when the quote is requested.
+
+### ConfamJobs
+
+A milestone escrow. Each milestone names an exact payout in the local stablecoin and a ceiling in USD₮. `release` succeeds only when:
+
+- the validation registry holds a response from the job's inspector for that milestone's request hash, at or above the pass mark;
+- sender, contractor and inspector each hold a fresh Self proof of personhood, and no two of them are the same human;
+- the swap delivers the exact payout within the USD₮ ceiling.
+
+Any party may call `release`; the conditions, not the caller, decide. This is specified in detail in its own plan.
+
+## Flows
+
+**Tab, buyer side.** Request → `402` with a `batch-settlement` offer → build the channel config → if the channel is underfunded, the wallet sends `approve` and `WalletDepositCollector.deposit` → sign a cumulative voucher per request with the channel's `payerAuthorizer` key.
+
+**Tab, seller side.** Verify voucher → serve → store the latest voucher. On a schedule: `claim` the latest vouchers → `settle` into the seller's `PayoutAccount` → request a Textile firm quote naming the account as taker → `payout`. The seller receives cNGN.
+
+**Tab, exit.** Cooperative refund through the seller, or the payer's timed withdrawal after the channel's delay.
+
+## Security notes
+
+- Calldata for swaps is supplied by an offchain party and is never trusted; see `VenueSwap`.
+- `PayoutAccount` does not implement ERC-1271. USD₮ on Celo accepts contract signatures for `permit` and `transferWithAuthorization`, so a permissive signature check would let an operator key move the balance anywhere.
+- The registry owner can add venues. A malicious venue still cannot take funds without returning the floor amount, but the owner key should be a multisig before real volume.
+- A seller must claim before a payer's timed withdrawal finalises. The settlement agent treats a pending withdrawal as the highest-priority work.
+
+## Hackathon mapping
+
+| Track | What satisfies it |
+|---|---|
+| Altana Smart Agentic Wallets | The agent acts from an Altana session whose allowlist is `approve` and `WalletDepositCollector.deposit`; the demo shows the cap refusing an over-limit deposit and a revoke stopping the agent |
+| Stablecoin Corridors | Every payout is a tagged Textile USD₮ → cNGN conversion inside the product flow, to a recipient outside the team |
+| Self Agent ID | `ConfamJobs` gates release on three distinct verified humans and makes first real use of the validation registry |
+
+## Unverified
+
+- A Textile firm quote that names a plain contract as taker, requested with a self-serve API key.
+- How an Altana session cap accounts for tokens pulled by an allowlisted contract.
+- Whether Celo's attribution indexer credits the Schema 2 suffix the official facilitator writes on claims.
