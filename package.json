@@ -13,6 +13,13 @@
     "test": "pnpm -r run test",
     "contracts:build": "pnpm --filter @confam/contracts run build",
     "contracts:test": "pnpm --filter @confam/contracts run test",
-    "contracts:fmt": "pnpm --filter @confam/contracts run fmt"
+    "contracts:fmt": "pnpm --filter @confam/contracts run fmt",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "sdk:test": "pnpm --filter @confam/sdk run test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10"
   }
 }
