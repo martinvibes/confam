@@ -179,8 +179,9 @@ export default function Home() {
               <a className="link" href={explorerAddress(CELO.settlement)}>
                 batch-settlement contract
               </a>{" "}
-              on Celo, so any standard x402 client can pay a Confam seller. Confam adds the naira payout,
-              deposits a wallet can limit, and the service that runs it.
+              on Celo, so any standard x402 client can pay a Confam seller. Buyers can pay in USDT, USDC or
+              USAT, and the seller is paid in naira either way. Confam adds that payout, deposits a wallet can
+              limit, and the service that runs it.
             </p>
             <ul className="status-list">
               <li>

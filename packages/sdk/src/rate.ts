@@ -39,7 +39,23 @@ export function floorFromMarket(marketRateWad: bigint, toleranceBps: number): bi
   return (marketRateWad * BigInt(10_000 - toleranceBps)) / 10_000n;
 }
 
-/** The check `PayoutAccount.payout` applies onchain: `received * 1e18 >= spent * floor`. */
+/**
+ * A route floor for `PayoutAccount`, from a rate quoted the way people say it ("1,400 naira per dollar").
+ *
+ * The contract compares base units, so the quoted rate is scaled by the difference in the two tokens'
+ * decimals. USD₮ to cNGN (6 and 6) needs no scaling; USD₮ to IDRX (6 and 2) divides by 10,000.
+ */
+export function routeFloorWad(
+  rate: string,
+  tokenIn: { decimals: number },
+  tokenOut: { decimals: number },
+): bigint {
+  const quoted = parseRateWad(rate);
+  const shift = tokenOut.decimals - tokenIn.decimals;
+  return shift >= 0 ? quoted * 10n ** BigInt(shift) : quoted / 10n ** BigInt(-shift);
+}
+
+/** The check `PayoutAccount` applies onchain: `received * 1e18 >= spent * floor`. */
 export function meetsFloor(spent: bigint, received: bigint, floorWad: bigint): boolean {
   return received * WAD >= spent * floorWad;
 }

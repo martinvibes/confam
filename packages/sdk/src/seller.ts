@@ -8,7 +8,7 @@ import {
 import { x402ResourceServer } from "@x402/hono";
 import type { Address, Hash, Hex, LocalAccount, PublicClient, WalletClient } from "viem";
 import { payoutAccountFactoryAbi } from "./abis";
-import { CELO_NETWORK, type TokenInfo } from "./celo";
+import { CELO_NETWORK, type PaymentToken } from "./celo";
 import { assertPlainEoa } from "./eoa";
 
 /** Initial configuration of a `PayoutAccount`. The factory derives the account's address from it. */
@@ -21,7 +21,20 @@ export interface PayoutAccountConfig {
   recipient: Address;
   /** The token the seller is paid in. */
   payoutToken: Address;
-  /** Lowest acceptable rate, scaled by 1e18. Must be greater than zero. See `rate.ts`. */
+  /**
+   * The token other inputs are exchanged into before payout, usually USD₮. The zero address disables
+   * the exchange step, which is right for a seller who only accepts the bridge token.
+   */
+  bridgeToken: Address;
+  /** The conversions the account may make, each with its floor. Use `routeFloorWad` to build one. */
+  routes: readonly PayoutRoute[];
+}
+
+/** A conversion a payout account may make, and the lowest rate the seller accepts for it. */
+export interface PayoutRoute {
+  tokenIn: Address;
+  tokenOut: Address;
+  /** Base units of `tokenOut` per base unit of `tokenIn`, scaled by 1e18. Greater than zero. */
   minRateWad: bigint;
 }
 
@@ -88,8 +101,8 @@ export interface SellerOptions {
   operator: LocalAccount;
   facilitator: FacilitatorClient;
   publicClient: PublicClient;
-  /** The token buyers pay in. */
-  token: TokenInfo;
+  /** The tokens buyers may pay in. The first is the default for `accept`. */
+  tokens: readonly [PaymentToken, ...PaymentToken[]];
   network?: Network;
   /**
    * How long a buyer must wait to withdraw unclaimed funds unilaterally, in seconds. It is the
@@ -107,10 +120,16 @@ export interface Seller {
   scheme: BatchSettlementEvmScheme;
   /** Register routes on this with `x402HTTPResourceServer` from `@x402/hono`. */
   resourceServer: x402ResourceServer;
-  /** Claims vouchers, settles to the payout account and issues refunds. */
-  channelManager: BatchSettlementChannelManager;
-  /** One entry for a route's `accepts` list, pricing a request at `amount` base units of the token. */
-  accept(amount: bigint): {
+  /** One manager per accepted token. Each claims vouchers, settles to the payout account and issues refunds. */
+  channelManagers: { token: PaymentToken; manager: BatchSettlementChannelManager }[];
+  /**
+   * One entry for a route's `accepts` list, pricing a request at `amount` base units of `token`.
+   * List one entry per token to let the buyer choose what to pay in.
+   */
+  accept(
+    amount: bigint,
+    token?: PaymentToken,
+  ): {
     scheme: "batch-settlement";
     network: Network;
     payTo: Address;
@@ -125,7 +144,7 @@ const ONE_DAY_SECONDS = 86_400;
  * seller's `PayoutAccount`, with claims authorized by the seller's own operator key.
  */
 export async function createSeller(options: SellerOptions): Promise<Seller> {
-  const { payoutAccount, operator, facilitator, publicClient, token } = options;
+  const { payoutAccount, operator, facilitator, publicClient, tokens } = options;
   const network = options.network ?? CELO_NETWORK;
 
   await assertPlainEoa(publicClient, operator.address, "seller operator (receiver authorizer)");
@@ -138,14 +157,17 @@ export async function createSeller(options: SellerOptions): Promise<Seller> {
     ...(options.storage ? { storage: options.storage } : {}),
   });
   const resourceServer = new x402ResourceServer(facilitator).register(network, scheme);
-  const channelManager = scheme.createChannelManager(facilitator, network, token.address);
+  const channelManagers = tokens.map((token) => ({
+    token,
+    manager: scheme.createChannelManager(facilitator, network, token.address),
+  }));
 
   return {
     network,
     scheme,
     resourceServer,
-    channelManager,
-    accept: (amount) => ({
+    channelManagers,
+    accept: (amount, token = tokens[0]) => ({
       scheme: "batch-settlement",
       network,
       payTo: payoutAccount,

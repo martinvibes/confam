@@ -72,13 +72,19 @@ Initial venues are Textile's `LimitOrderReactor` and `VaultOrderExecutor` on Cel
 
 `x402BatchSettlement.settle(receiver, token)` sweeps everything claimed for a receiver in one transfer, so each seller needs their own receiver address. A `PayoutAccount` is a minimal-proxy clone created by the factory at an address that commits to its initial configuration.
 
-Invariant: tokens leave a `PayoutAccount` only (a) to its `recipient`, or (b) to an allowlisted venue inside a swap that returns at least the owner's rate floor.
+Buyers may pay in more than one token, and a venue may trade only one of them against the seller's currency. On Celo, Textile quotes cNGN against USD₮ and has no USDC to cNGN corridor, while Uniswap's USDC/USD₮ pool is deep. So a conversion can take two steps, and the account has a **bridge token** (USD₮) between them.
 
-- `payout(tokenIn, amountIn, minOut, call)` — operator or owner. Converts and forwards to the recipient. Requires `received * 1e18 >= spent * minRateWad`. The floor must be greater than zero: it is the boundary for the operator key, whose worst case is converting at exactly the floor.
+Invariant: tokens leave a `PayoutAccount` only (a) to its `recipient`, or (b) to an allowlisted venue, inside a swap along a **route** the owner approved, at or above that route's rate floor. The proceeds go to the recipient (`payout`) or stay in the account (`exchange`).
+
+- `payout(tokenIn, amountIn, minOut, call)` — operator or owner. Converts into the payout token and forwards to the recipient.
+- `exchange(tokenIn, amountIn, minOut, call)` — operator or owner. Converts into the bridge token and keeps it. It always buys the bridge token and can never sell it, so funds move towards the payout and cannot be cycled back and forth at the floor.
 - `forward(token, amount)` — operator or owner. Sends a token to the recipient unconverted, for totals under a venue's minimum.
-- Owner-only setters for operator, recipient, payout token and rate floor.
+- `setRoute(tokenIn, tokenOut, minRateWad)` — owner. Each conversion has its own floor, in base units so it accounts for decimals. A route with no floor cannot be used at all.
+- Owner-only setters for operator, recipient, payout token and bridge token. Ownership transfer is two-step.
 
-The account holds the seller's USD₮ between `settle` and `payout`. That matters for Textile: a firm quote is only issued to a taker that holds the sell token when the quote is requested.
+A route's floor is the boundary for the operator key: its worst case on one swap is converting at exactly the floor. Total exposure is the gap between market and floor on at most two swaps of the balance held.
+
+The account holds the seller's tokens between `settle` and `payout`. That matters for Textile: a firm quote is only issued to a taker that already holds the sell token. It is also why the two steps cannot be one transaction: the account does not hold USD₮ until the exchange has happened.
 
 ### ConfamJobs
 
@@ -94,7 +100,7 @@ Any party may call `release`; the conditions, not the caller, decide. This is sp
 
 **Tab, buyer side.** Request → `402` with a `batch-settlement` offer → build the channel config → if the channel is underfunded, the wallet sends `approve` and `WalletDepositCollector.deposit` → sign a cumulative voucher per request with the channel's `payerAuthorizer` key.
 
-**Tab, seller side.** Verify voucher → serve → store the latest voucher. On a schedule: `claim` the latest vouchers → `settle` into the seller's `PayoutAccount` → request a Textile firm quote naming the account as taker → `payout`. The seller receives cNGN.
+**Tab, seller side.** Verify voucher → serve → store the latest voucher. On a schedule: `claim` the latest vouchers → `settle` each token into the seller's `PayoutAccount` → `exchange` any token that is not the bridge token into it → request a Textile firm quote naming the account as taker → `payout`. The seller receives cNGN whatever the buyer paid in.
 
 **Tab, exit.** Cooperative refund through the seller, or the payer's timed withdrawal after the channel's delay.
 

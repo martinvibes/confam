@@ -6,61 +6,71 @@ import {
   type PublicClient,
   parseEventLogs,
   type WalletClient,
+  zeroAddress,
 } from "viem";
 import { erc20Abi, payoutAccountAbi } from "./abis";
-import { type HoldReason, type PayoutPlan, planPayout } from "./payout-plan";
+import { type HoldReason, planPayout } from "./payout-plan";
 import { rateWad } from "./rate";
 import type { Venue, VenueQuote } from "./venues/types";
 
 export interface SettlementAgentOptions {
-  /** From `createSeller`. Claims vouchers and settles them into the payout account. */
-  channelManager: BatchSettlementChannelManager;
+  /** From `createSeller`: one channel manager per token the seller accepts. */
+  channelManagers: { token: { address: Address }; manager: BatchSettlementChannelManager }[];
   payoutAccount: Address;
   publicClient: PublicClient;
-  /** The payout account's operator. Sends the payout transaction. */
+  /** The payout account's operator. Sends the conversion transactions. */
   operatorWallet: WalletClient;
-  /** The token buyers pay in, which accumulates in the payout account. */
-  tokenIn: Address;
-  /** Venues to convert through, in order of preference. Each must be allowed in the `VenueRegistry`. */
+  /**
+   * Venues to convert through, in order of preference. Each must be allowed in the `VenueRegistry`.
+   * A venue that cannot trade a pair answers with no quote and the next one is asked.
+   */
   venues: Venue[];
-  /** ERC-8021 attribution suffix appended to payout transactions. */
+  /** ERC-8021 attribution suffix appended to the transactions the agent sends. */
   dataSuffix?: Hex;
   now?: () => Date;
 }
 
+/** A swap the agent sent from the payout account. */
+export interface Conversion {
+  transaction: Hash;
+  venue: string;
+  tokenIn: Address;
+  tokenOut: Address;
+  spent: bigint;
+  received: bigint;
+  /** Achieved rate in `tokenOut` base units per `tokenIn` base unit, scaled by 1e18. */
+  rateWad: bigint;
+}
+
 export interface TickReport {
-  /** Claim transactions sent this tick, one per batch of vouchers. */
+  /** Claim transactions sent this tick. One claim can cover channels in several tokens. */
   claims: { vouchers: number; transaction: string }[];
-  /** The transaction that swept claimed funds into the payout account, if any. */
-  settleTransaction?: string;
-  /** Input token in the payout account after settling. */
-  balance: bigint;
-  plan: PayoutPlan;
-  /** Present when the plan was to convert and the payout was sent. */
-  payout?: {
-    transaction: Hash;
-    venue: string;
-    spent: bigint;
-    received: bigint;
-    /** Achieved rate, scaled by 1e18. */
-    rateWad: bigint;
-    recipient: Address;
-    payoutToken: Address;
-  };
+  /** Sweeps of claimed funds into the payout account, one per token that had something to sweep. */
+  settlements: { token: Address; transaction: string }[];
+  /** Tokens swapped into the bridge token and kept in the account, ready to pay out. */
+  exchanges: Conversion[];
+  /** Conversions into the seller's currency, sent to the seller's recipient. */
+  payouts: Conversion[];
+  /** Balances the agent left alone this tick, and why. */
+  holds: { token: Address; balance: bigint; reason: HoldReason | "no_route" }[];
   /** Problems that did not stop the tick, for example a venue that failed to quote. */
   warnings: string[];
 }
+
+type Step = "exchange" | "payout";
 
 /**
  * The seller's settlement agent.
  *
  * Each tick it does the seller's back-office job end to end: claim the latest vouchers, sweep the
- * earnings into the payout account, get a price for converting them to the seller's currency, and
- * pay out if the price clears the seller's floor.
+ * earnings into the payout account, swap any token that has no market against the seller's currency
+ * into the bridge token, then convert to the seller's currency and pay out.
  *
- * The agent holds the operator key. It can choose when to convert and through which allowed venue.
- * It cannot change where the money goes, and the contract rejects any conversion below the floor,
- * so the agent refuses those itself rather than pay gas for a revert.
+ * A buyer who pays in USDC and a seller who is paid in naira never see the swap between them.
+ *
+ * The agent holds the operator key. It chooses when to convert and through which allowed venue. It
+ * cannot add a route or change where the money goes, and the contract rejects any conversion below
+ * the route's floor, so the agent refuses those itself rather than pay gas for a revert.
  */
 export class SettlementAgent {
   private readonly now: () => Date;
@@ -70,99 +80,126 @@ export class SettlementAgent {
   }
 
   async tick(): Promise<TickReport> {
-    const { channelManager, payoutAccount, publicClient, tokenIn } = this.options;
-    const warnings: string[] = [];
+    const { channelManagers, payoutAccount, publicClient } = this.options;
+    const report: TickReport = {
+      claims: [],
+      settlements: [],
+      exchanges: [],
+      payouts: [],
+      holds: [],
+      warnings: [],
+    };
+    const warn = (what: string, error: unknown) =>
+      report.warnings.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
 
-    const settled = await channelManager.claimAndSettle();
+    // Claims record what each buyer owes. One manager's claim covers every channel it can see, whatever
+    // the token, so later managers usually find nothing left; asking each keeps this independent of that.
+    for (const { token, manager } of channelManagers) {
+      try {
+        report.claims.push(...(await manager.claim()));
+      } catch (error) {
+        warn(`claiming ${token.address}`, error);
+      }
+    }
+    // Settlement is per token: it sweeps everything claimed in that token into the payout account.
+    for (const { token, manager } of channelManagers) {
+      try {
+        const { transaction } = await manager.settle();
+        if (transaction) report.settlements.push({ token: token.address, transaction });
+      } catch (error) {
+        warn(`settling ${token.address}`, error);
+      }
+    }
 
-    const [balance, floorWad, payoutToken, recipient] = await Promise.all([
-      publicClient.readContract({
-        address: tokenIn,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [payoutAccount],
-      }),
-      publicClient.readContract({
-        address: payoutAccount,
-        abi: payoutAccountAbi,
-        functionName: "minRateWad",
-      }),
+    const [payoutToken, bridgeToken] = await Promise.all([
       publicClient.readContract({
         address: payoutAccount,
         abi: payoutAccountAbi,
         functionName: "payoutToken",
       }),
-      publicClient.readContract({ address: payoutAccount, abi: payoutAccountAbi, functionName: "recipient" }),
+      publicClient.readContract({
+        address: payoutAccount,
+        abi: payoutAccountAbi,
+        functionName: "bridgeToken",
+      }),
     ]);
+    const accepted = channelManagers.map(({ token }) => token.address);
+    const same = (a: Address, b: Address) => a.toLowerCase() === b.toLowerCase();
 
-    const report: TickReport = {
-      claims: settled.claims,
-      ...(settled.settle?.transaction ? { settleTransaction: settled.settle.transaction } : {}),
-      balance,
-      plan: { action: "hold", reason: "empty" },
-      warnings,
-    };
-    if (balance === 0n) return report;
+    // First, anything that cannot be sold straight for the seller's currency goes into the bridge token.
+    const payoutSources: Address[] = [];
+    for (const token of accepted) {
+      if (same(token, bridgeToken) || (await this.floor(token, payoutToken)) > 0n) {
+        payoutSources.push(token);
+        continue;
+      }
+      if (same(bridgeToken, zeroAddress)) {
+        await this.hold(report, token, "no_route");
+        continue;
+      }
+      const exchanged = await this.convert("exchange", token, bridgeToken, report);
+      if (exchanged) report.exchanges.push(exchanged);
+    }
+    if (!same(bridgeToken, zeroAddress) && !payoutSources.some((token) => same(token, bridgeToken))) {
+      payoutSources.push(bridgeToken);
+    }
 
-    report.plan = await this.plan(balance, floorWad, payoutToken, warnings);
-    if (report.plan.action !== "convert") return report;
-
-    const { plan } = report;
-    const operator = this.options.operatorWallet.account;
-    if (!operator) throw new Error("The operator wallet needs an account to send payouts");
-
-    const transaction = await this.options.operatorWallet.writeContract({
-      account: operator,
-      chain: this.options.operatorWallet.chain,
-      address: payoutAccount,
-      abi: payoutAccountAbi,
-      functionName: "payout",
-      args: [tokenIn, plan.amountIn, plan.minOut, plan.call],
-      dataSuffix: this.options.dataSuffix,
-    });
-    const receipt = await publicClient.waitForTransactionReceipt({ hash: transaction });
-    if (receipt.status !== "success") throw new Error(`Payout ${transaction} reverted`);
-
-    // The contract reports exactly what it sold and what it sent to the recipient.
-    const [paidOut] = parseEventLogs({ abi: payoutAccountAbi, eventName: "PaidOut", logs: receipt.logs });
-    if (!paidOut) throw new Error(`Payout ${transaction} succeeded but emitted no PaidOut event`);
-    const { spent, received } = paidOut.args;
-
-    report.payout = {
-      transaction,
-      venue: plan.venue,
-      spent,
-      received,
-      rateWad: rateWad(spent, received),
-      recipient,
-      payoutToken,
-    };
+    // Then everything that can be sold for the seller's currency is, and sent to the seller.
+    for (const token of payoutSources) {
+      const paid = await this.convert("payout", token, payoutToken, report);
+      if (paid) report.payouts.push(paid);
+    }
     return report;
   }
 
-  /** Asks venues in order and returns the first plan that converts, or the last reason to hold. */
-  private async plan(
-    balance: bigint,
-    floorWad: bigint,
-    payoutToken: Address,
-    warnings: string[],
-  ): Promise<PayoutPlan> {
-    const { venues, tokenIn, payoutAccount } = this.options;
-    let lastHold: HoldReason = venues.length === 0 ? "no_quote" : "below_minimum";
+  private floor(tokenIn: Address, tokenOut: Address): Promise<bigint> {
+    return this.options.publicClient.readContract({
+      address: this.options.payoutAccount,
+      abi: payoutAccountAbi,
+      functionName: "minRateWad",
+      args: [tokenIn, tokenOut],
+    });
+  }
 
+  private balance(token: Address): Promise<bigint> {
+    return this.options.publicClient.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [this.options.payoutAccount],
+    });
+  }
+
+  private async hold(report: TickReport, token: Address, reason: HoldReason | "no_route"): Promise<void> {
+    const balance = await this.balance(token);
+    if (balance > 0n) report.holds.push({ token, balance, reason });
+  }
+
+  /** Converts the account's whole balance of `tokenIn` along one route, if a venue's price clears the floor. */
+  private async convert(
+    step: Step,
+    tokenIn: Address,
+    tokenOut: Address,
+    report: TickReport,
+  ): Promise<Conversion | undefined> {
+    const { payoutAccount, publicClient, operatorWallet, venues, dataSuffix } = this.options;
+
+    const [balance, floorWad] = await Promise.all([this.balance(tokenIn), this.floor(tokenIn, tokenOut)]);
+    if (balance === 0n) return undefined;
+    if (floorWad === 0n) {
+      report.holds.push({ token: tokenIn, balance, reason: "no_route" });
+      return undefined;
+    }
+
+    let reason: HoldReason = venues.length === 0 ? "no_quote" : "below_minimum";
     for (const venue of venues) {
       if (balance < venue.minimumIn) continue;
 
       let quote: VenueQuote | null = null;
       try {
-        quote = await venue.quote({
-          tokenIn,
-          tokenOut: payoutToken,
-          amountIn: balance,
-          taker: payoutAccount,
-        });
+        quote = await venue.quote({ tokenIn, tokenOut, amountIn: balance, taker: payoutAccount });
       } catch (error) {
-        warnings.push(`${venue.name}: ${error instanceof Error ? error.message : String(error)}`);
+        report.warnings.push(`${venue.name}: ${error instanceof Error ? error.message : String(error)}`);
       }
 
       const plan = planPayout({
@@ -172,9 +209,45 @@ export class SettlementAgent {
         now: this.now(),
         ...(quote ? { quote } : {}),
       });
-      if (plan.action === "convert") return plan;
-      lastHold = plan.reason;
+      if (plan.action !== "convert") {
+        reason = plan.reason;
+        continue;
+      }
+
+      const operator = operatorWallet.account;
+      if (!operator) throw new Error("The operator wallet needs an account to send conversions");
+      const transaction = await operatorWallet.writeContract({
+        account: operator,
+        chain: operatorWallet.chain,
+        address: payoutAccount,
+        abi: payoutAccountAbi,
+        functionName: step,
+        args: [tokenIn, plan.amountIn, plan.minOut, plan.call],
+        dataSuffix,
+      });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash: transaction });
+      if (receipt.status !== "success") throw new Error(`The ${step} transaction ${transaction} reverted`);
+
+      // The contract reports exactly what it sold and what it bought.
+      const [event] = parseEventLogs({
+        abi: payoutAccountAbi,
+        eventName: step === "payout" ? "PaidOut" : "Exchanged",
+        logs: receipt.logs,
+      });
+      if (!event) throw new Error(`The ${step} transaction ${transaction} succeeded but emitted no event`);
+      const { spent, received } = event.args;
+      return {
+        transaction,
+        venue: plan.venue,
+        tokenIn,
+        tokenOut,
+        spent,
+        received,
+        rateWad: rateWad(spent, received),
+      };
     }
-    return { action: "hold", reason: lastHold };
+
+    report.holds.push({ token: tokenIn, balance, reason });
+    return undefined;
   }
 }

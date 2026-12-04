@@ -4,7 +4,7 @@
 
 Confam is a settlement layer on [Celo](https://celo.org) for AI agents and the people they work for. It builds on x402's official `batch-settlement` payment scheme and adds what that scheme leaves open: payout in a local stablecoin, deposits a wallet's own spending rules can enforce, and an escrow for work that happens in the physical world.
 
-> Status: under active construction for the Celo **Agents Open for Business** hackathon. Contracts and tests land first; the SDK, facilitator and app follow. See [What is built](#what-is-built).
+> Status: built for the Celo **Agents Open for Business** hackathon. Contracts, kit and web app are in place and tested against Celo mainnet state; the mainnet deployment is next. See [What is built](#what-is-built).
 
 ## The problem
 
@@ -46,7 +46,7 @@ Confam does not fork it. Buyer funds sit in the reference contract, and any stan
 | Contract | Role |
 |---|---|
 | [`WalletDepositCollector`](contracts/src/WalletDepositCollector.sol) | Funds a channel from the funder's own transaction, so a smart wallet's cap and allowlist apply and the transaction can carry an attribution tag. |
-| [`PayoutAccount`](contracts/src/PayoutAccount.sol) | A seller's channel receiver. Converts settled USD₮ to a local stablecoin and forwards it. Tokens can only leave to the seller's recipient or through a swap that meets the seller's rate floor. |
+| [`PayoutAccount`](contracts/src/PayoutAccount.sol) | A seller's channel receiver. Converts what buyers paid into the seller's currency and forwards it. Tokens can only leave to the seller's recipient, or through a conversion the seller approved, at or above the seller's rate floor for it. |
 | [`VenueSwap`](contracts/src/libraries/VenueSwap.sol) | Runs a swap from untrusted calldata: allowlisted venue, exact approval, balance-change checks. |
 | `ConfamJobs` | Milestone escrow released on a human inspector's onchain attestation. |
 
@@ -84,19 +84,21 @@ await buyer.closeTab("https://seller.example/rate"); // refund what was not spen
 A seller prices a route in USD₮ and is paid in cNGN. The settlement agent does the back-office work.
 
 ```ts
-import { createSeller, SettlementAgent, textileVenue, TextileClient, celoTokens } from "@confam/sdk";
+import { celoPaymentTokens, createSeller, SettlementAgent, TextileClient, textileVenue, uniswapV3Venue } from "@confam/sdk";
 
-const seller = await createSeller({ payoutAccount, operator, facilitator, publicClient, token: celoTokens.USDT });
-// register routes with seller.resourceServer and seller.accept(1_000n) using @x402/hono
+const { USDT, USDC } = celoPaymentTokens;
+const seller = await createSeller({ payoutAccount, operator, facilitator, publicClient, tokens: [USDT, USDC] });
+// register routes with seller.resourceServer; list seller.accept(1_000n, USDT) and seller.accept(1_000n, USDC)
+// in a route's accepts to let the buyer choose what to pay in
 
 const agent = new SettlementAgent({
-  channelManager: seller.channelManager,
+  channelManagers: seller.channelManagers,
   payoutAccount, publicClient, operatorWallet,
-  tokenIn: celoTokens.USDT.address,
-  venues: [textileVenue({ client: new TextileClient({ apiKey }) })],
+  // Textile for the local currency, a Uniswap pool to turn USDC into USD₮ first
+  venues: [textileVenue({ client: new TextileClient({ apiKey }) }), uniswapV3Venue(pool)],
   dataSuffix,
 });
-const report = await agent.tick(); // claim, settle, quote, pay out if the rate clears the seller's floor
+const report = await agent.tick(); // claim, settle, swap USDC to USD₮ if needed, pay out above the seller's floor
 ```
 
 ## Quick start
@@ -132,14 +134,24 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 
 - [x] Design and plan
 - [x] Settlement contracts: `WalletDepositCollector`, `PayoutAccount`, `PayoutAccountFactory`, `VenueRegistry`, `VenueSwap`
-- [x] 46 offline tests, including the full tab lifecycle against the unmodified x402 reference contract
+- [x] 55 offline contract tests, including the full tab lifecycle against the unmodified x402 reference contract
 - [x] 6 Celo mainnet fork tests against the deployed reference contract, real USD₮ and real cNGN
-- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 37 offline tests
+- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 40 offline tests
+- [x] Pay in USD₮, USDC or USA₮; be paid in cNGN, IDRX, wARS or wBRL, with a rate floor per conversion
 - [x] A `batch-settlement` facilitator for Celo, usable in process or over HTTP
 - [x] End-to-end test of the whole product on a fork of Celo mainnet
 - [x] Web app: live naira rate from Textile, an interactive tab with real voucher signatures, 16 tests
 - [ ] `ConfamJobs` escrow
 - [ ] Mainnet deployment and tagged transactions
+
+## Tokens
+
+| | Tokens | Notes |
+|---|---|---|
+| Buyers pay in | USD₮, USDC, USA₮ | USD₮ is the bridge: the token Textile trades against local currencies. Others are swapped into it first. |
+| Sellers are paid in | cNGN, IDRX, wARS, wBRL | Whatever Textile has depth for against USD₮. On 4 December 2026 that was about $32,000 for cNGN, $230,000 for IDRX, $11,000 for wARS and $13 for wBRL. |
+
+A seller sets one rate floor per conversion they allow, and nothing else can run. USD₮ to cNGN and USDC to USD₮ to cNGN are exercised end to end on a fork of mainnet; the other currencies are supported by configuration and have not been run end to end.
 
 ## Evidence
 
@@ -153,6 +165,8 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 **The official channel contract works with a wallet-sent deposit.** [`CeloFork.t.sol`](contracts/test/fork/CeloFork.t.sol) deposits real USD₮ into the deployed `x402BatchSettlement` through `WalletDepositCollector`, claims a signed voucher, settles into a `PayoutAccount` and pays out real cNGN.
 
 **The whole product runs end to end.** [`e2e.fork.test.ts`](packages/sdk/test/e2e.fork.test.ts) runs on a fork of Celo mainnet with the official x402 client, server and facilitator code: the buyer's wallet makes one tagged deposit, six requests are paid with vouchers and no transactions, the settlement agent claims and settles 1.5 USD₮ into the seller's payout account and converts it to cNGN through a real pool, and the buyer closes the tab and is refunded the unspent 0.5 USD₮.
+
+**A buyer can pay in USDC and the seller still gets naira.** Textile quotes cNGN against USD₮ only, so the same test runs a second tab priced in USDC. The settlement agent claims both tabs, swaps the USDC to USD₮ inside the seller's payout account through Uniswap's USDC/USD₮ pool, and pays everything out as cNGN. Each tab is refunded in the token it was opened with. Neither side sees the swap.
 
 **Hostile inputs are rejected.** The tests include a caller aiming swap calldata at the token itself, a venue returning less than the floor, and an attacker asking the settlement contract to pull a victim's approved tokens into a channel the attacker controls.
 

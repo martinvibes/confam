@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { floorFromMarket, formatRate, meetsFloor, parseRateWad, rateWad, WAD } from "../src/rate";
+import {
+  floorFromMarket,
+  formatRate,
+  meetsFloor,
+  parseRateWad,
+  rateWad,
+  routeFloorWad,
+  WAD,
+} from "../src/rate";
 
 describe("rate", () => {
   it("expresses a rate as payout base units per input base unit, scaled by 1e18", () => {
@@ -35,6 +43,19 @@ describe("rate", () => {
     expect(meetsFloor(10_000_000n, 14_000_000_000n, floor)).toBe(true);
     expect(meetsFloor(10_000_000n, 13_999_999_999n, floor)).toBe(false);
     expect(meetsFloor(0n, 0n, floor)).toBe(true);
+  });
+
+  it("turns a quoted rate into a contract floor for the two tokens' decimals", () => {
+    // USD₮ (6) to cNGN (6): the base-unit rate is the quoted rate.
+    expect(routeFloorWad("1400", { decimals: 6 }, { decimals: 6 })).toBe(1400n * WAD);
+    // USD₮ (6) to IDRX (2): one dollar unit buys 18,000.00 IDRX, which is 1.8 base units per base unit.
+    expect(routeFloorWad("18000", { decimals: 6 }, { decimals: 2 })).toBe((18n * WAD) / 10n);
+    // USD₮ (6) to wARS (18): 1,700 pesos per dollar is 1.7e15 base units per base unit.
+    expect(routeFloorWad("1700", { decimals: 6 }, { decimals: 18 })).toBe(1700n * WAD * 10n ** 12n);
+    // The floor must mean the same thing PayoutAccount checks: 10 USD₮ buying 180,000.00 IDRX passes exactly.
+    const floor = routeFloorWad("18000", { decimals: 6 }, { decimals: 2 });
+    expect(meetsFloor(10_000_000n, 18_000_000n, floor)).toBe(true);
+    expect(meetsFloor(10_000_000n, 17_999_999n, floor)).toBe(false);
   });
 
   it("formats a rate for people", () => {

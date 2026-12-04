@@ -23,7 +23,8 @@ import {
   builderSuffix,
   CONFAM_BUILDER_CODE,
   celoAddresses,
-  celoTokens,
+  celoPaymentTokens,
+  celoPayoutTokens,
   createBuyer,
   createFacilitator,
   createSeller,
@@ -31,6 +32,7 @@ import {
   erc20Abi,
   localFacilitatorClient,
   parseRateWad,
+  routeFloorWad,
   SettlementAgent,
   uniswapV3Venue,
   venueRegistryAbi,
@@ -38,32 +40,34 @@ import {
 } from "../src";
 
 /**
- * The whole product on a fork of Celo mainnet: the deployed x402 reference contract, real USD₮ and
- * cNGN, a real Uniswap pool, and the official x402 client, server and facilitator code.
+ * The whole product on a fork of Celo mainnet: the deployed x402 reference contract, real USD₮, USDC
+ * and cNGN, real Uniswap pools, and the official x402 client, server and facilitator code.
  *
  * Start a fork and point the test at it:
  *   anvil --fork-url https://forno.celo.org --port 8599
  *   CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
  */
 const RPC = process.env.CONFAM_FORK_RPC;
-const USDT_HOLDER: Address = "0x5754284f345afc66a98fbB0a0Afe71e0F007B949";
 const TAG = builderSuffix(CONFAM_BUILDER_CODE);
-const USDT = celoTokens.USDT.address;
-const CNGN = celoTokens.cNGN.address;
-const PRICE = 250_000n; // 0.25 USD₮ per request
-const TAB = 2_000_000n; // 2 USD₮ tab
+const { USDT, USDC } = celoPaymentTokens;
+const CNGN = celoPayoutTokens.cNGN;
+/** Accounts that hold plenty of each dollar on mainnet; impersonated on the fork to fund the buyer. */
+const HOLDERS: [Address, Address][] = [
+  ["0x5754284f345afc66a98fbB0a0Afe71e0F007B949", USDT.address],
+  ["0x1a810e0B6c2dd5629AFa2f0c898b9512C6F78846", USDC.address], // the Uniswap v3 USDC/USD₮ pool
+];
+const PRICE = 250_000n; // 0.25 of a dollar per request
+const TAB = 2_000_000n; // a 2 dollar tab
+const REQUESTS = 3n; // per tab
 
 const artifact = (name: string) =>
   JSON.parse(
     readFileSync(new URL(`../../../contracts/out/${name}.sol/${name}.json`, import.meta.url), "utf8"),
-  ) as {
-    abi: Abi;
-    bytecode: { object: Hex };
-  };
+  ) as { abi: Abi; bytecode: { object: Hex } };
 
-describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
-  it("opens from the wallet, pays per request with vouchers, and pays the seller in cNGN", {
-    timeout: 180_000,
+describe.skipIf(!RPC)("tabs on a fork of Celo mainnet", () => {
+  it("takes payment in USD₮ and in USDC, and pays the seller in cNGN either way", {
+    timeout: 300_000,
   }, async () => {
     const chain = { ...celo, rpcUrls: { default: { http: [RPC as string] } } };
     const publicClient = createPublicClient({ chain, transport: http(RPC) }) as PublicClient;
@@ -71,6 +75,8 @@ describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
       createWalletClient({ account, chain, transport: http(RPC) }).extend(publicActions);
     // biome-ignore lint/suspicious/noExplicitAny: anvil-only RPC methods are not in viem's public types.
     const rpc = (method: string, params: unknown[]) => (publicClient as any).request({ method, params });
+    const balance = (token: Address, owner: Address) =>
+      publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] });
 
     // Fresh keys. Well-known test addresses carry EIP-7702 delegations on Celo mainnet.
     const fresh = () => privateKeyToAccount(generatePrivateKey());
@@ -87,20 +93,22 @@ describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
     for (const account of [deployer, facilitatorKey, buyer, sellerOwner, operator]) {
       await rpc("anvil_setBalance", [account.address, "0x56BC75E2D63100000"]);
     }
-    await rpc("anvil_setBalance", [USDT_HOLDER, "0x56BC75E2D63100000"]);
-    await rpc("anvil_impersonateAccount", [USDT_HOLDER]);
-    const funding = await rpc("eth_sendTransaction", [
-      {
-        from: USDT_HOLDER,
-        to: USDT,
-        data: encodeFunctionData({
-          abi: parseAbi(["function transfer(address,uint256)"]),
-          functionName: "transfer",
-          args: [buyer.address, 20_000_000n],
-        }),
-      },
-    ]);
-    await publicClient.waitForTransactionReceipt({ hash: funding });
+    for (const [holder, token] of HOLDERS) {
+      await rpc("anvil_setBalance", [holder, "0x56BC75E2D63100000"]);
+      await rpc("anvil_impersonateAccount", [holder]);
+      const funding = await rpc("eth_sendTransaction", [
+        {
+          from: holder,
+          to: token,
+          data: encodeFunctionData({
+            abi: parseAbi(["function transfer(address,uint256)"]),
+            functionName: "transfer",
+            args: [buyer.address, 20_000_000n],
+          }),
+        },
+      ]);
+      await publicClient.waitForTransactionReceipt({ hash: funding });
+    }
 
     // --- Confam's contracts, deployed to the fork from the Foundry build output.
     const deployerWallet = walletFor(deployer);
@@ -121,7 +129,8 @@ describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
     });
     await publicClient.waitForTransactionReceipt({ hash: allow });
 
-    // --- Seller: payout account, facilitator, paid API.
+    // --- Seller: paid in naira, accepts two dollars. USD₮ is the bridge; USDC may only become USD₮.
+    const nairaFloor = routeFloorWad("1300", USDT, CNGN);
     const payoutAccount = await ensurePayoutAccount({
       publicClient,
       walletClient: walletFor(sellerOwner),
@@ -130,8 +139,12 @@ describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
         owner: sellerOwner.address,
         operator: operator.address,
         recipient: sellerWallet,
-        payoutToken: CNGN,
-        minRateWad: parseRateWad("1300"),
+        payoutToken: CNGN.address,
+        bridgeToken: USDT.address,
+        routes: [
+          { tokenIn: USDT.address, tokenOut: CNGN.address, minRateWad: nairaFloor },
+          { tokenIn: USDC.address, tokenOut: USDT.address, minRateWad: routeFloorWad("0.99", USDC, USDT) },
+        ],
       },
       dataSuffix: TAG,
     });
@@ -145,13 +158,18 @@ describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
       operator,
       facilitator,
       publicClient,
-      token: celoTokens.USDT,
+      tokens: [USDT, USDC],
     });
 
     const httpServer = new x402HTTPResourceServer(seller.resourceServer, {
       "GET /rate": {
-        accepts: [seller.accept(PRICE)],
+        accepts: [seller.accept(PRICE, USDT)],
         description: "Spot naira rate",
+        mimeType: "application/json",
+      },
+      "GET /history": {
+        accepts: [seller.accept(PRICE, USDC)],
+        description: "Naira rate history",
         mimeType: "application/json",
       },
     });
@@ -159,11 +177,12 @@ describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
     const app = new Hono();
     app.use(paymentMiddlewareFromHTTPServer(httpServer, undefined, undefined, false));
     app.get("/rate", (c) => c.json({ pair: "USDT/NGN", rate: 1447.36 }));
+    app.get("/history", (c) => c.json({ pair: "USDT/NGN", days: 30 }));
     const server = serve({ fetch: app.fetch, port: 0 });
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rate`;
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     try {
-      // --- Buyer: one wallet deposit, then vouchers.
+      // --- Buyer: one wallet deposit per tab, then vouchers.
       const deposits: { amount: bigint; hash: Hex }[] = [];
       const buyerKit = createBuyer({
         payer: buyer,
@@ -175,71 +194,87 @@ describe.skipIf(!RPC)("a tab on a fork of Celo mainnet", () => {
         onDeposit: (event) => deposits.push(event),
       });
 
-      const unpaid = await fetch(url);
-      expect(unpaid.status).toBe(402);
+      expect((await fetch(`${origin}/rate`)).status).toBe(402);
 
-      for (let request = 1; request <= 6; request++) {
-        const response = await buyerKit.fetch(url);
-        expect(response.status, `request ${request}`).toBe(200);
-        expect(await response.json()).toEqual({ pair: "USDT/NGN", rate: 1447.36 });
+      for (const path of ["/rate", "/history"]) {
+        for (let request = 1n; request <= REQUESTS; request++) {
+          const response = await buyerKit.fetch(`${origin}${path}`);
+          expect(response.status, `${path} request ${request}`).toBe(200);
+        }
       }
-      expect(deposits.map((d) => d.amount)).toEqual([TAB]);
+      expect(deposits.map((d) => d.amount)).toEqual([TAB, TAB]);
       const depositTx = await publicClient.getTransaction({ hash: (deposits[0] as { hash: Hex }).hash });
       expect(depositTx.from.toLowerCase()).toBe(buyer.address.toLowerCase());
       expect(depositTx.input.endsWith(TAG.slice(2)), "the wallet's deposit carries the attribution tag").toBe(
         true,
       );
 
-      // --- Seller's settlement agent: claim, settle, convert, pay out.
+      // --- Seller's settlement agent: claim both tabs, swap the USDC to USD₮, pay everything out in naira.
+      const pool = {
+        publicClient,
+        router: celoAddresses.uniswapRouter,
+        quoter: celoAddresses.uniswapQuoter,
+        fee: 100,
+      };
       const agent = new SettlementAgent({
-        channelManager: seller.channelManager,
+        channelManagers: seller.channelManagers,
         payoutAccount: payoutAccount.address,
         publicClient,
         operatorWallet: walletFor(operator),
-        tokenIn: USDT,
-        venues: [
-          uniswapV3Venue({
-            publicClient,
-            router: celoAddresses.uniswapRouter,
-            quoter: celoAddresses.uniswapQuoter,
-            fee: 100,
-          }),
-        ],
+        venues: [uniswapV3Venue(pool)],
         dataSuffix: TAG,
       });
 
       const report = await agent.tick();
 
       expect(report.warnings).toEqual([]);
-      expect(report.claims).toHaveLength(1);
-      expect(report.balance).toBe(6n * PRICE);
-      expect(report.plan.action).toBe("convert");
-      const payout = report.payout;
+      expect(report.holds).toEqual([]);
+      // Both tabs' latest vouchers are claimed, and each token is swept into the payout account.
+      expect(report.claims.reduce((total, claim) => total + claim.vouchers, 0)).toBe(2);
+      expect(report.settlements.map((s) => s.token)).toEqual([USDT.address, USDC.address]);
+
+      // The USDC tab's earnings became USD₮ inside the account, at no worse than the 0.99 floor.
+      expect(report.exchanges).toHaveLength(1);
+      const [exchange] = report.exchanges;
+      if (!exchange) throw new Error("expected an exchange");
+      expect(exchange.tokenIn).toBe(USDC.address);
+      expect(exchange.tokenOut).toBe(USDT.address);
+      expect(exchange.spent).toBe(REQUESTS * PRICE);
+      expect(exchange.rateWad).toBeGreaterThanOrEqual(parseRateWad("0.99"));
+
+      // Then both tabs' earnings went out together as naira.
+      expect(report.payouts).toHaveLength(1);
+      const [payout] = report.payouts;
       if (!payout) throw new Error("expected a payout");
-      expect(payout.spent).toBe(6n * PRICE);
-      expect(payout.recipient).toBe(sellerWallet);
-      expect(payout.rateWad).toBeGreaterThanOrEqual(parseRateWad("1300"));
-      const balance = (token: Address, owner: Address) =>
-        publicClient.readContract({
-          address: token,
-          abi: erc20Abi,
-          functionName: "balanceOf",
-          args: [owner],
-        });
-      expect(await balance(CNGN, sellerWallet)).toBe(payout.received);
-      expect(await balance(USDT, payoutAccount.address)).toBe(0n);
-      const payoutTx = await publicClient.getTransaction({ hash: payout.transaction });
-      expect(payoutTx.input.endsWith(TAG.slice(2)), "the payout carries the attribution tag").toBe(true);
+      expect(payout.tokenIn).toBe(USDT.address);
+      expect(payout.spent).toBe(REQUESTS * PRICE + exchange.received);
+      expect(payout.rateWad).toBeGreaterThanOrEqual(nairaFloor);
+      expect(await balance(CNGN.address, sellerWallet)).toBe(payout.received);
+      expect(await balance(USDT.address, payoutAccount.address)).toBe(0n);
+      expect(await balance(USDC.address, payoutAccount.address)).toBe(0n);
+      for (const { transaction } of [exchange, payout]) {
+        const tx = await publicClient.getTransaction({ hash: transaction });
+        expect(tx.input.endsWith(TAG.slice(2)), "the agent's transactions carry the attribution tag").toBe(
+          true,
+        );
+      }
 
       // Nothing new was earned, so a second tick has nothing to do.
       const idle = await agent.tick();
-      expect(idle.claims).toEqual([]);
-      expect(idle.plan).toEqual({ action: "hold", reason: "empty" });
+      expect(idle.exchanges).toEqual([]);
+      expect(idle.payouts).toEqual([]);
 
-      // --- Buyer closes the tab and gets back what was not spent.
-      const before = await balance(USDT, buyer.address);
-      await buyerKit.closeTab(url);
-      expect((await balance(USDT, buyer.address)) - before).toBe(TAB - 6n * PRICE);
+      // --- The buyer closes both tabs and is refunded in the token each was opened with.
+      for (const [path, token] of [
+        ["/rate", USDT],
+        ["/history", USDC],
+      ] as const) {
+        const before = await balance(token.address, buyer.address);
+        await buyerKit.closeTab(`${origin}${path}`);
+        expect((await balance(token.address, buyer.address)) - before, `${token.symbol} refund`).toBe(
+          TAB - REQUESTS * PRICE,
+        );
+      }
     } finally {
       server.close();
     }

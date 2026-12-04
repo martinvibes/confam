@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TextileClient, TextileError } from "../src/venues/textile";
+import { TextileClient, TextileError, textileVenue } from "../src/venues/textile";
 
 const USDT = "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e";
 const CNGN = "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f";
@@ -200,6 +200,31 @@ describe("TextileClient", () => {
       }),
     ).rejects.toThrow(/API key/);
     expect(calls).toHaveLength(0);
+  });
+
+  it("as a venue, declines a pair Textile has no corridor for, so the agent can try another venue", async () => {
+    const { fetchImpl } = fakeFetch(400, {
+      error: { code: "invalid_request", message: "No RFQ corridor for this pair on chain 42220" },
+    });
+    const venue = textileVenue({ client: new TextileClient({ apiKey: "k", fetch: fetchImpl }) });
+
+    expect(
+      await venue.quote({
+        tokenIn: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+        tokenOut: CNGN,
+        amountIn: 5_000_000n,
+        taker: TAKER,
+      }),
+    ).toBeNull();
+  });
+
+  it("as a venue, still raises errors that are not about the pair", async () => {
+    const { fetchImpl } = fakeFetch(401, { error: { code: "unauthorized", message: "bad key" } });
+    const venue = textileVenue({ client: new TextileClient({ apiKey: "k", fetch: fetchImpl }) });
+
+    await expect(
+      venue.quote({ tokenIn: USDT, tokenOut: CNGN, amountIn: 5_000_000n, taker: TAKER }),
+    ).rejects.toBeInstanceOf(TextileError);
   });
 
   it("requires exactly one of sellAmount and buyAmount", async () => {

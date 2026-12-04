@@ -211,12 +211,19 @@ export function textileVenue({ client, minimumIn = ONE_DOLLAR }: TextileVenueOpt
     name: "textile",
     minimumIn,
     async quote({ tokenIn, tokenOut, amountIn, taker }: QuoteRequest): Promise<VenueQuote | null> {
-      const result = await client.requestQuote({
-        sellToken: tokenIn,
-        buyToken: tokenOut,
-        sellAmount: amountIn,
-        taker,
-      });
+      let result: TextileQuoteResult;
+      try {
+        result = await client.requestQuote({
+          sellToken: tokenIn,
+          buyToken: tokenOut,
+          sellAmount: amountIn,
+          taker,
+        });
+      } catch (error) {
+        // Textile has no corridor for this pair (for example USDC to cNGN on Celo). Another venue may.
+        if (error instanceof TextileError && error.code === "invalid_request") return null;
+        throw error;
+      }
       if (result.status !== "quoted") return null;
       const { quote } = result;
       return {

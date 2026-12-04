@@ -15,10 +15,12 @@ export const walletDepositCollectorAbi = parseAbi([
   "event Funded(bytes32 indexed channelId, address indexed funder, address indexed payer, address token, uint256 amount)",
 ]);
 
+const payoutRoute = "struct Route { address tokenIn; address tokenOut; uint256 minRateWad; }";
 const payoutConfig =
-  "struct Config { address owner; address operator; address recipient; address payoutToken; uint256 minRateWad; }";
+  "struct Config { address owner; address operator; address recipient; address payoutToken; address bridgeToken; Route[] routes; }";
 
 export const payoutAccountFactoryAbi = parseAbi([
+  payoutRoute,
   payoutConfig,
   "function create(Config config, bytes32 salt) returns (address account)",
   "function predict(Config config, bytes32 salt) view returns (address)",
@@ -28,14 +30,20 @@ export const payoutAccountFactoryAbi = parseAbi([
 export const payoutAccountAbi = parseAbi([
   "struct Call { address target; address spender; bytes data; }",
   "function payout(address tokenIn, uint256 amountIn, uint256 minOut, Call call) returns (uint256 spent, uint256 received)",
+  "function exchange(address tokenIn, uint256 amountIn, uint256 minOut, Call call) returns (uint256 spent, uint256 received)",
   "function forward(address token, uint256 amount)",
+  "function setRoute(address tokenIn, address tokenOut, uint256 newMinRateWad)",
+  "function bridgeToken() view returns (address)",
   "function owner() view returns (address)",
   "function operator() view returns (address)",
   "function recipient() view returns (address)",
   "function payoutToken() view returns (address)",
-  "function minRateWad() view returns (uint256)",
+  "function minRateWad(address tokenIn, address tokenOut) view returns (uint256)",
   "event PaidOut(address indexed tokenIn, uint256 spent, address indexed payoutToken, uint256 received, address indexed recipient)",
+  "event Exchanged(address indexed tokenIn, uint256 spent, address indexed tokenOut, uint256 received)",
   "error NotOperator()",
+  "error RouteNotSet(address tokenIn, address tokenOut)",
+  "error BridgeNotSet()",
   "error RateBelowFloor(uint256 received, uint256 spent, uint256 minRateWad)",
   "error VenueNotAllowed(address target, address spender)",
   "error VenueCallFailed(bytes returndata)",
