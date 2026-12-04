@@ -17,7 +17,8 @@
     "typecheck": "pnpm -r run typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "sdk:test": "pnpm --filter @confam/sdk run test"
+    "sdk:test": "pnpm --filter @confam/sdk run test",
+    "web:dev": "pnpm --filter @confam/web dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10"

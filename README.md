@@ -57,7 +57,7 @@ The design, including what has and has not been verified on mainnet, is in [docs
 ```
 contracts/        Solidity (Foundry). Sources, tests, deploy script.
 packages/sdk/     TypeScript kit: buyer, seller, settlement agent, facilitator, venues.
-apps/web/         Web app.                                          (in progress)
+apps/web/         Web app (Next.js): landing page and a live tab you can run.
 docs/             Design and implementation plans.
 ```
 
@@ -106,8 +106,16 @@ Requires Node 22, pnpm 10 and [Foundry](https://getfoundry.sh) 1.2.2 (`foundryup
 ```sh
 pnpm install
 pnpm build          # compile contracts, type-check the kit
-pnpm test           # 46 contract tests and 37 kit tests, offline, no secrets
+pnpm test           # contracts, kit and web app tests, offline, no secrets
 ```
+
+Run the web app locally:
+
+```sh
+pnpm --filter @confam/web dev   # http://localhost:3210
+```
+
+It needs no keys. The naira rate comes from Textile's public preview endpoint, and the vouchers the demo tab signs use the same EIP-712 domain and type the settlement contract verifies. Its onchain steps are simulated and labelled as such until the mainnet deployment.
 
 Tests against live Celo mainnet state are opt-in:
 
@@ -129,8 +137,8 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 - [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 37 offline tests
 - [x] A `batch-settlement` facilitator for Celo, usable in process or over HTTP
 - [x] End-to-end test of the whole product on a fork of Celo mainnet
+- [x] Web app: live naira rate from Textile, an interactive tab with real voucher signatures, 16 tests
 - [ ] `ConfamJobs` escrow
-- [ ] Web app
 - [ ] Mainnet deployment and tagged transactions
 
 ## Evidence
