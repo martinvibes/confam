@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --port 3210",
-    "build": "next build",
-    "start": "next start --port 3210",
+    "build": "next build && pnpm run build:server",
+    "build:server": "esbuild server/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/serve.mjs --log-level=warning",
+    "start": "node dist/serve.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -22,6 +23,7 @@
     "@types/node": "^22.13.4",
     "@types/react": "^19.1.17",
     "@types/react-dom": "^19.1.11",
+    "esbuild": "0.28.2",
     "tailwindcss": "4.3.5",
     "typescript": "~5.9.3",
     "vitest": "^5.1.2"

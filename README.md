@@ -150,7 +150,7 @@ Requires Node 22, pnpm 10 and [Foundry](https://getfoundry.sh) 1.2.2 (`foundryup
 
 ```sh
 pnpm install
-pnpm build          # compile contracts, type-check the kit
+pnpm build:all      # compile contracts, type-check the kit, build the site
 pnpm test           # contracts, kit and web app tests, offline, no secrets
 ```
 
@@ -160,7 +160,16 @@ Run the web app locally:
 pnpm --filter @confam/web dev   # http://localhost:3210
 ```
 
-It needs no keys. The naira rate comes from Textile's public preview endpoint, and the vouchers the demo tab signs use the same EIP-712 domain and type the settlement contract verifies. Its onchain steps are simulated in the browser and labelled as such.
+It needs no keys. The rates come from Textile's public preview endpoint, and the vouchers the demo tab signs use the same EIP-712 domain and type the settlement contract verifies. Its onchain steps are simulated in the browser and labelled as such.
+
+Build and serve it the way it is hosted:
+
+```sh
+pnpm build   # exports the site to apps/web/out and bundles the server to apps/web/dist/serve.mjs
+pnpm start   # http://localhost:3210, or $PORT
+```
+
+The site is exported as static files. The one live thing is the rate, and Textile does not let a browser read its prices directly, so [`apps/web/server`](apps/web/server) is a small Node server that serves the files and answers `/api/rate`. It has no framework and no dependencies, and idles at about 50 MB where the Next.js server needs twice that, which is what lets it run on a host with a 105 MB memory limit. [`railpack.json`](railpack.json) tells a Railpack host how to start it.
 
 Run a real tab with your own keys. Copy `.env.example` to `.env`, fund the deployer wallet with a few CELO and about 1.50 USDC, and rehearse on a fork before spending anything:
 
