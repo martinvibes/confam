@@ -22,16 +22,20 @@ const payoutConfig =
 export const payoutAccountFactoryAbi = parseAbi([
   payoutRoute,
   payoutConfig,
-  "function create(Config config, bytes32 salt) returns (address account)",
-  "function predict(Config config, bytes32 salt) view returns (address)",
-  "event AccountCreated(address indexed account, address indexed owner, address indexed recipient, address payoutToken)",
+  "function create(Config config, bytes32 salt) returns (address account, address inbox)",
+  "function predict(Config config, bytes32 salt) view returns (address account, address inbox)",
+  "event AccountCreated(address indexed account, address indexed owner, address indexed recipient, address inbox, address payoutToken)",
 ]);
 
 export const payoutAccountAbi = parseAbi([
   "struct Call { address target; address spender; bytes data; }",
   "function payout(address tokenIn, uint256 amountIn, uint256 minOut, Call call) returns (uint256 spent, uint256 received)",
   "function exchange(address tokenIn, uint256 amountIn, uint256 minOut, Call call) returns (uint256 spent, uint256 received)",
+  "function collect(address[] tokens) returns (uint256[] amounts)",
   "function forward(address token, uint256 amount)",
+  "function inbox() view returns (address)",
+  "function SETTLEMENT() view returns (address)",
+  "event Collected(address indexed token, uint256 amount)",
   "function setRoute(address tokenIn, address tokenOut, uint256 newMinRateWad)",
   "function bridgeToken() view returns (address)",
   "function owner() view returns (address)",
@@ -64,4 +68,8 @@ export const uniswapRouterAbi = parseAbi([
 export const uniswapQuoterAbi = parseAbi([
   "struct QuoteExactInputSingleParams { address tokenIn; address tokenOut; uint256 amountIn; uint24 fee; uint160 sqrtPriceLimitX96; }",
   "function quoteExactInputSingle(QuoteExactInputSingleParams params) returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
+]);
+
+export const batchSettlementAbi = parseAbi([
+  "function receivers(address receiver, address token) view returns (uint128 totalClaimed, uint128 totalSettled)",
 ]);

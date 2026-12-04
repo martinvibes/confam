@@ -58,6 +58,15 @@ describe("rate", () => {
     expect(meetsFloor(10_000_000n, 17_999_999n, floor)).toBe(false);
   });
 
+  it("rounds a floor up when scaling loses precision, never down", () => {
+    // 18,000.00005 per dollar into a 2-decimal token does not divide evenly; the floor must not drop below it.
+    const floor = routeFloorWad("18000.00005", { decimals: 6 }, { decimals: 2 });
+    expect(floor).toBe(1_800_000_005_000_000_000n);
+    expect(floor * 10_000n).toBeGreaterThanOrEqual(parseRateWad("18000.00005"));
+    // A rate with more precision than the scaling keeps is rounded up to the next representable floor.
+    expect(routeFloorWad("0.000000000000000001", { decimals: 6 }, { decimals: 2 })).toBe(1n);
+  });
+
   it("formats a rate for people", () => {
     expect(formatRate(parseRateWad("1447.36"))).toBe("1,447.36");
     expect(formatRate(parseRateWad("1445.3667"), 4)).toBe("1,445.3667");

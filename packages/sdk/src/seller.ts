@@ -40,24 +40,33 @@ export interface PayoutRoute {
 
 const ZERO_SALT: Hex = `0x${"00".repeat(32)}`;
 
-/** The address a payout account has, or will have once created. */
-export function predictPayoutAccount(
+/** A seller's two addresses. */
+export interface SellerAddresses {
+  /** The `PayoutAccount`: converts earnings and pays the seller. The settlement agent drives it. */
+  account: Address;
+  /** The `Inbox`: where earnings arrive. It is the `payTo` of every offer and the receiver of every channel. */
+  inbox: Address;
+}
+
+/** The addresses a seller's payout account and inbox have, or will have once created. */
+export async function predictPayoutAccount(
   publicClient: PublicClient,
   factory: Address,
   config: PayoutAccountConfig,
   salt: Hex = ZERO_SALT,
-): Promise<Address> {
-  return publicClient.readContract({
+): Promise<SellerAddresses> {
+  const [account, inbox] = await publicClient.readContract({
     address: factory,
     abi: payoutAccountFactoryAbi,
     functionName: "predict",
     args: [config, salt],
   });
+  return { account, inbox };
 }
 
 export interface EnsurePayoutAccountOptions {
   publicClient: PublicClient;
-  /** Any funded wallet. The account's address commits to its configuration, so who creates it does not matter. */
+  /** Any funded wallet. Both addresses commit to the configuration, so who creates them does not matter. */
   walletClient: WalletClient;
   factory: Address;
   config: PayoutAccountConfig;
@@ -65,15 +74,15 @@ export interface EnsurePayoutAccountOptions {
   dataSuffix?: Hex;
 }
 
-/** Creates the seller's payout account if it does not exist yet. */
+/** Creates the seller's payout account and inbox if they do not exist yet. */
 export async function ensurePayoutAccount(
   options: EnsurePayoutAccountOptions,
-): Promise<{ address: Address; created: boolean; hash?: Hash }> {
+): Promise<SellerAddresses & { created: boolean; hash?: Hash }> {
   const { publicClient, walletClient, factory, config, salt = ZERO_SALT, dataSuffix } = options;
-  const address = await predictPayoutAccount(publicClient, factory, config, salt);
+  const addresses = await predictPayoutAccount(publicClient, factory, config, salt);
 
-  const code = await publicClient.getCode({ address });
-  if (code && code !== "0x") return { address, created: false };
+  const code = await publicClient.getCode({ address: addresses.account });
+  if (code && code !== "0x") return { ...addresses, created: false };
 
   const account = walletClient.account;
   if (!account) throw new Error("The wallet client needs an account to create a payout account");
@@ -88,12 +97,15 @@ export async function ensurePayoutAccount(
   });
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error(`Payout account creation ${hash} reverted`);
-  return { address, created: true, hash };
+  return { ...addresses, created: true, hash };
 }
 
 export interface SellerOptions {
-  /** The seller's `PayoutAccount`. It is the `payTo` of every offer and the receiver of every channel. */
-  payoutAccount: Address;
+  /**
+   * The seller's `Inbox`: the `payTo` of every offer and the receiver of every channel. Earnings arrive
+   * here, not in the payout account, so that money arriving can never be mistaken for a swap's proceeds.
+   */
+  inbox: Address;
   /**
    * The key that authorizes claims and refunds for the seller's channels. It must be a plain key:
    * the settlement contract treats an address with code as a contract and rejects its signatures.
@@ -120,7 +132,7 @@ export interface Seller {
   scheme: BatchSettlementEvmScheme;
   /** Register routes on this with `x402HTTPResourceServer` from `@x402/hono`. */
   resourceServer: x402ResourceServer;
-  /** One manager per accepted token. Each claims vouchers, settles to the payout account and issues refunds. */
+  /** One manager per accepted token. Each claims vouchers and issues refunds for that token's channels. */
   channelManagers: { token: PaymentToken; manager: BatchSettlementChannelManager }[];
   /**
    * One entry for a route's `accepts` list, pricing a request at `amount` base units of `token`.
@@ -141,15 +153,15 @@ const ONE_DAY_SECONDS = 86_400;
 
 /**
  * Wires the official x402 resource server for a Confam seller: batch-settlement offers that pay the
- * seller's `PayoutAccount`, with claims authorized by the seller's own operator key.
+ * seller's `Inbox`, with claims authorized by the seller's own operator key.
  */
 export async function createSeller(options: SellerOptions): Promise<Seller> {
-  const { payoutAccount, operator, facilitator, publicClient, tokens } = options;
+  const { inbox, operator, facilitator, publicClient, tokens } = options;
   const network = options.network ?? CELO_NETWORK;
 
   await assertPlainEoa(publicClient, operator.address, "seller operator (receiver authorizer)");
 
-  const scheme = new BatchSettlementEvmScheme(payoutAccount, {
+  const scheme = new BatchSettlementEvmScheme(inbox, {
     receiverAuthorizerSigner: operator,
     withdrawDelay: options.withdrawDelaySeconds ?? ONE_DAY_SECONDS,
     // A buyer chooses their own tab size; the price per request is what the seller enforces.
@@ -170,7 +182,7 @@ export async function createSeller(options: SellerOptions): Promise<Seller> {
     accept: (amount, token = tokens[0]) => ({
       scheme: "batch-settlement",
       network,
-      payTo: payoutAccount,
+      payTo: inbox,
       price: {
         amount: amount.toString(),
         asset: token.address,

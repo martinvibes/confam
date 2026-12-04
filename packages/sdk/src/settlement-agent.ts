@@ -8,7 +8,7 @@ import {
   type WalletClient,
   zeroAddress,
 } from "viem";
-import { erc20Abi, payoutAccountAbi } from "./abis";
+import { batchSettlementAbi, erc20Abi, payoutAccountAbi } from "./abis";
 import { type HoldReason, planPayout } from "./payout-plan";
 import { rateWad } from "./rate";
 import type { Venue, VenueQuote } from "./venues/types";
@@ -45,8 +45,10 @@ export interface Conversion {
 export interface TickReport {
   /** Claim transactions sent this tick. One claim can cover channels in several tokens. */
   claims: { vouchers: number; transaction: string }[];
-  /** Sweeps of claimed funds into the payout account, one per token that had something to sweep. */
-  settlements: { token: Address; transaction: string }[];
+  /** The transaction that settled claimed earnings and moved them from the inbox into the payout account. */
+  collectTransaction?: Hash;
+  /** What that transaction brought into the payout account, per token. */
+  collected: { token: Address; amount: bigint }[];
   /** Tokens swapped into the bridge token and kept in the account, ready to pay out. */
   exchanges: Conversion[];
   /** Conversions into the seller's currency, sent to the seller's recipient. */
@@ -62,8 +64,8 @@ type Step = "exchange" | "payout";
 /**
  * The seller's settlement agent.
  *
- * Each tick it does the seller's back-office job end to end: claim the latest vouchers, sweep the
- * earnings into the payout account, swap any token that has no market against the seller's currency
+ * Each tick it does the seller's back-office job end to end: claim the latest vouchers, collect the
+ * earnings from the inbox into the payout account, swap any token that has no market against the seller's currency
  * into the bridge token, then convert to the seller's currency and pay out.
  *
  * A buyer who pays in USDC and a seller who is paid in naira never see the swap between them.
@@ -83,7 +85,7 @@ export class SettlementAgent {
     const { channelManagers, payoutAccount, publicClient } = this.options;
     const report: TickReport = {
       claims: [],
-      settlements: [],
+      collected: [],
       exchanges: [],
       payouts: [],
       holds: [],
@@ -101,15 +103,9 @@ export class SettlementAgent {
         warn(`claiming ${token.address}`, error);
       }
     }
-    // Settlement is per token: it sweeps everything claimed in that token into the payout account.
-    for (const { token, manager } of channelManagers) {
-      try {
-        const { transaction } = await manager.settle();
-        if (transaction) report.settlements.push({ token: token.address, transaction });
-      } catch (error) {
-        warn(`settling ${token.address}`, error);
-      }
-    }
+
+    const accepted = channelManagers.map(({ token }) => token.address);
+    await this.collect(accepted, report);
 
     const [payoutToken, bridgeToken] = await Promise.all([
       publicClient.readContract({
@@ -123,7 +119,6 @@ export class SettlementAgent {
         functionName: "bridgeToken",
       }),
     ]);
-    const accepted = channelManagers.map(({ token }) => token.address);
     const same = (a: Address, b: Address) => a.toLowerCase() === b.toLowerCase();
 
     // First, anything that cannot be sold straight for the seller's currency goes into the bridge token.
@@ -150,6 +145,67 @@ export class SettlementAgent {
       if (paid) report.payouts.push(paid);
     }
     return report;
+  }
+
+  /**
+   * Settles each token's claimed earnings into the seller's inbox and moves them into the payout account.
+   * It is one transaction from the operator, and it is skipped when there is nothing waiting.
+   */
+  private async collect(tokens: Address[], report: TickReport): Promise<void> {
+    const { payoutAccount, publicClient, operatorWallet, dataSuffix } = this.options;
+    const [inbox, settlement] = await Promise.all([
+      publicClient.readContract({ address: payoutAccount, abi: payoutAccountAbi, functionName: "inbox" }),
+      publicClient.readContract({
+        address: payoutAccount,
+        abi: payoutAccountAbi,
+        functionName: "SETTLEMENT",
+      }),
+    ]);
+
+    const waiting = await Promise.all(
+      tokens.map(async (token) => {
+        const [[claimed, settled], held] = await Promise.all([
+          publicClient.readContract({
+            address: settlement,
+            abi: batchSettlementAbi,
+            functionName: "receivers",
+            args: [inbox, token],
+          }),
+          publicClient.readContract({
+            address: token,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [inbox],
+          }),
+        ]);
+        return claimed - settled + held;
+      }),
+    );
+    const due = tokens.filter((_, index) => (waiting[index] ?? 0n) > 0n);
+    if (due.length === 0) return;
+
+    const operator = operatorWallet.account;
+    if (!operator) throw new Error("The operator wallet needs an account to collect earnings");
+    const transaction = await operatorWallet.writeContract({
+      account: operator,
+      chain: operatorWallet.chain,
+      address: payoutAccount,
+      abi: payoutAccountAbi,
+      functionName: "collect",
+      args: [due],
+      dataSuffix,
+    });
+    const receipt = await publicClient.waitForTransactionReceipt({ hash: transaction });
+    if (receipt.status !== "success") throw new Error(`The collect transaction ${transaction} reverted`);
+
+    report.collectTransaction = transaction;
+    for (const event of parseEventLogs({
+      abi: payoutAccountAbi,
+      eventName: "Collected",
+      logs: receipt.logs,
+    })) {
+      report.collected.push({ token: event.args.token, amount: event.args.amount });
+    }
   }
 
   private floor(tokenIn: Address, tokenOut: Address): Promise<bigint> {

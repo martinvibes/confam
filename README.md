@@ -33,7 +33,7 @@ Both modes share one path: a contract holds USD₮ and, at the moment it pays ou
  request + signed voucher ──────▶ verify, serve, keep voucher
  request + signed voucher ──────▶ verify, serve, keep voucher
                                   claim latest vouchers ───────▶ x402BatchSettlement
-                                  settle ──────────────────────▶ PayoutAccount (USD₮)
+                                  collect ─────────────────────▶ Inbox, then PayoutAccount
                                   payout (Textile quote) ──────▶ seller wallet (cNGN)
 ```
 
@@ -47,6 +47,7 @@ Confam does not fork it. Buyer funds sit in the reference contract, and any stan
 |---|---|
 | [`WalletDepositCollector`](contracts/src/WalletDepositCollector.sol) | Funds a channel from the funder's own transaction, so a smart wallet's cap and allowlist apply and the transaction can carry an attribution tag. |
 | [`PayoutAccount`](contracts/src/PayoutAccount.sol) | A seller's channel receiver. Converts what buyers paid into the seller's currency and forwards it. Tokens can only leave to the seller's recipient, or through a conversion the seller approved, at or above the seller's rate floor for it. |
+| [`Inbox`](contracts/src/Inbox.sol) | Where a seller's earnings arrive. It is the channel receiver and the `payTo` of offers, and only the seller's payout account can empty it. Keeping it apart from the account that swaps means money arriving can never be mistaken for a swap's proceeds. |
 | [`VenueSwap`](contracts/src/libraries/VenueSwap.sol) | Runs a swap from untrusted calldata: allowlisted venue, exact approval, balance-change checks. |
 | `ConfamJobs` | Milestone escrow released on a human inspector's onchain attestation. |
 
@@ -87,7 +88,7 @@ A seller prices a route in USD₮ and is paid in cNGN. The settlement agent does
 import { celoPaymentTokens, createSeller, SettlementAgent, TextileClient, textileVenue, uniswapV3Venue } from "@confam/sdk";
 
 const { USDT, USDC } = celoPaymentTokens;
-const seller = await createSeller({ payoutAccount, operator, facilitator, publicClient, tokens: [USDT, USDC] });
+const seller = await createSeller({ inbox, operator, facilitator, publicClient, tokens: [USDT, USDC] });
 // register routes with seller.resourceServer; list seller.accept(1_000n, USDT) and seller.accept(1_000n, USDC)
 // in a route's accepts to let the buyer choose what to pay in
 
@@ -134,9 +135,9 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 
 - [x] Design and plan
 - [x] Settlement contracts: `WalletDepositCollector`, `PayoutAccount`, `PayoutAccountFactory`, `VenueRegistry`, `VenueSwap`
-- [x] 55 offline contract tests, including the full tab lifecycle against the unmodified x402 reference contract
+- [x] 68 offline contract tests, including the full tab lifecycle against the unmodified x402 reference contract
 - [x] 6 Celo mainnet fork tests against the deployed reference contract, real USD₮ and real cNGN
-- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 40 offline tests
+- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 41 offline tests
 - [x] Pay in USD₮, USDC or USA₮; be paid in cNGN, IDRX, wARS or wBRL, with a rate floor per conversion
 - [x] A `batch-settlement` facilitator for Celo, usable in process or over HTTP
 - [x] End-to-end test of the whole product on a fork of Celo mainnet
@@ -162,7 +163,7 @@ A seller sets one rate floor per conversion they allow, and nothing else can run
 | [`0x3d87452f…0581`](https://celoscan.io/tx/0x3d87452f4788b0c749082464f93fa1069910747ada779db49f6f58e93eb10581) | 1.107637 | 1,600.000000 |
 | [`0x5f79064d…373b`](https://celoscan.io/tx/0x5f79064dd5258a9a7334a5d1f3ba2195e8042aba73379227df80ab508fd3373b) | 199.570000 | 288,252.060438 |
 
-**The official channel contract works with a wallet-sent deposit.** [`CeloFork.t.sol`](contracts/test/fork/CeloFork.t.sol) deposits real USD₮ into the deployed `x402BatchSettlement` through `WalletDepositCollector`, claims a signed voucher, settles into a `PayoutAccount` and pays out real cNGN.
+**The official channel contract works with a wallet-sent deposit.** [`CeloFork.t.sol`](contracts/test/fork/CeloFork.t.sol) deposits real USD₮ into the deployed `x402BatchSettlement` through `WalletDepositCollector`, claims a signed voucher, collects it through the seller's inbox into a `PayoutAccount` and pays out real cNGN.
 
 **The whole product runs end to end.** [`e2e.fork.test.ts`](packages/sdk/test/e2e.fork.test.ts) runs on a fork of Celo mainnet with the official x402 client, server and facilitator code: the buyer's wallet makes one tagged deposit, six requests are paid with vouchers and no transactions, the settlement agent claims and settles 1.5 USD₮ into the seller's payout account and converts it to cNGN through a real pool, and the buyer closes the tab and is refunded the unspent 0.5 USD₮.
 
@@ -170,7 +171,7 @@ A seller sets one rate floor per conversion they allow, and nothing else can run
 
 **Hostile inputs are rejected.** The tests include a caller aiming swap calldata at the token itself, a venue returning less than the floor, and an attacker asking the settlement contract to pull a victim's approved tokens into a channel the attacker controls.
 
-**Independently reviewed.** A separate reviewer read the contracts against the live Textile source before deployment. It found one real weakness: a seller could set a zero rate floor, which would let a stolen server key sell the account's balance for nothing. The contract now rejects a zero floor, with tests, and the docs state exactly what the floor does and does not protect.
+**Independently reviewed, twice.** A separate reviewer read the contracts against the live Textile source before deployment, and again after multi-token support was added. The first review found that a rate floor of zero let a stolen server key sell a seller's balance for nothing; a conversion with no floor now cannot run at all. The second led to the `Inbox`: a swap is judged by the swapping contract's balance changes, and anyone can make a seller's claimed earnings arrive at any moment, so earnings landing in the same contract could be passed off as a swap's proceeds. [`Inbox.t.sol`](contracts/test/Inbox.t.sol) runs that attack against the unmodified x402 contract: it succeeds on a contract that receives and swaps at one address, and fails on a Confam payout account.
 
 Not yet verified on mainnet: Textile's API issuing a firm quote that names our own account as taker. The list is kept in [docs/design.md](docs/design.md#unverified).
 

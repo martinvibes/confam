@@ -35,7 +35,8 @@ Confam therefore does not implement its own channel. User funds sit in the audit
 | Channel escrow, vouchers, claim, settle, refund, timed withdrawal | `x402BatchSettlement` (reference contract) | `0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003` |
 | Client, server and facilitator scheme logic | `@x402/evm/batch-settlement/*` | Official SDK, 2.33.0 |
 | Deposit from the payer's own transaction | **`WalletDepositCollector`** | An `IDepositCollector`; makes wallet policy and tags apply |
-| Local-currency payout for a seller | **`PayoutAccount`** and **`PayoutAccountFactory`** | The channel's `receiver`; converts and forwards |
+| Where a seller's earnings arrive | **`Inbox`** | The channel's `receiver` and the `payTo` of offers |
+| Local-currency payout for a seller | **`PayoutAccount`** and **`PayoutAccountFactory`** | Collects from the inbox; converts and forwards |
 | Venue allowlist and guarded swap | **`VenueRegistry`**, **`VenueSwap`** | Shared by payouts and jobs |
 | Milestone escrow with human attestation | **`ConfamJobs`** | Self Agent ID plus the ERC-8004 validation registry |
 | A batch-settlement facilitator for Celo | **`apps/facilitator`** | Official scheme classes, Celo configuration |
@@ -66,7 +67,11 @@ The allowlist is necessary and not only defence in depth. Without it a caller co
 
 What the checks do and do not guarantee: a single call can lose at most `maxIn` less the value of `minOut`. They do not judge whether the rate is fair. A venue such as Textile's reactor will fill any validly signed order, including one a malicious caller made themselves, so a contract that lets a hot key supply the calldata must also enforce a rate floor of its own. `PayoutAccount` does.
 
-Initial venues are Textile's `LimitOrderReactor` and `VaultOrderExecutor` on Celo. A Textile quote names which of the two is the spender.
+Initial venues are Textile's `LimitOrderReactor` and `VaultOrderExecutor` on Celo (a Textile quote names which of the two is the spender) and Uniswap v3's `SwapRouter02`, whose USDC/USD₮ pool is deep where Textile's is thin.
+
+### Inbox
+
+The `receiver` of a seller's channels and the `payTo` of their offers. It holds what `settle` sends and gives it up only to its `PayoutAccount`, through `sweep`. It exists so that the contract that swaps is never the contract that receives; see Security notes.
 
 ### PayoutAccount and PayoutAccountFactory
 
@@ -76,6 +81,7 @@ Buyers may pay in more than one token, and a venue may trade only one of them ag
 
 Invariant: tokens leave a `PayoutAccount` only (a) to its `recipient`, or (b) to an allowlisted venue, inside a swap along a **route** the owner approved, at or above that route's rate floor. The proceeds go to the recipient (`payout`) or stay in the account (`exchange`).
 
+- `collect(tokens)` — operator or owner. Settles each token's claimed earnings into the inbox and moves the inbox's balance into the account. It shares the reentrancy lock with the swaps, so it cannot run during one.
 - `payout(tokenIn, amountIn, minOut, call)` — operator or owner. Converts into the payout token and forwards to the recipient.
 - `exchange(tokenIn, amountIn, minOut, call)` — operator or owner. Converts into the bridge token and keeps it. It always buys the bridge token and can never sell it, so funds move towards the payout and cannot be cycled back and forth at the floor.
 - `forward(token, amount)` — operator or owner. Sends a token to the recipient unconverted, for totals under a venue's minimum.
@@ -100,7 +106,7 @@ Any party may call `release`; the conditions, not the caller, decide. This is sp
 
 **Tab, buyer side.** Request → `402` with a `batch-settlement` offer → build the channel config → if the channel is underfunded, the wallet sends `approve` and `WalletDepositCollector.deposit` → sign a cumulative voucher per request with the channel's `payerAuthorizer` key.
 
-**Tab, seller side.** Verify voucher → serve → store the latest voucher. On a schedule: `claim` the latest vouchers → `settle` each token into the seller's `PayoutAccount` → `exchange` any token that is not the bridge token into it → request a Textile firm quote naming the account as taker → `payout`. The seller receives cNGN whatever the buyer paid in.
+**Tab, seller side.** Verify voucher → serve → store the latest voucher. On a schedule: `claim` the latest vouchers → `collect`, which settles each token into the seller's `Inbox` and moves it into the `PayoutAccount` → `exchange` any token that is not the bridge token into it → request a Textile firm quote naming the account as taker → `payout`. The seller receives cNGN whatever the buyer paid in.
 
 **Tab, exit.** Cooperative refund through the seller, or the payer's timed withdrawal after the channel's delay.
 
@@ -108,10 +114,12 @@ Any party may call `release`; the conditions, not the caller, decide. This is sp
 
 - Calldata for swaps is supplied by an offchain party and is never trusted; see `VenueSwap`.
 - `PayoutAccount` does not implement ERC-1271. USD₮ on Celo accepts contract signatures for `permit` and `transferWithAuthorization`, so a permissive signature check would let an operator key move the balance anywhere.
-- The registry owner can add venues. A malicious venue still cannot take funds without returning the floor amount, but the owner key should be a multisig before real volume.
+- **Why earnings arrive in an `Inbox`.** A swap is judged by the swapping contract's balance changes during the venue call. `x402BatchSettlement.settle` is permissionless, and a venue can run foreign code during a fill: a UniswapX order or a pool can involve a token whose transfer function has a hook. If earnings landed in the account that swaps, a holder of the operator key could make the seller's own incoming money arrive mid-swap and pass it off as the proceeds. Earnings therefore land in a separate inbox and reach the account only through `collect`, which holds the same reentrancy lock as the swaps. The same reasoning is why a seller should not point any other payment stream at the payout account itself.
+- **What a venue must not be able to do.** The registry owner can add venues, and the swap checks only bound balance changes. A venue is safe to allow only if it cannot raise the taker's balance of the output token except as the output of the swap. The inbox removes the one known source of such an inflow; a new venue still has to be vetted against this rule, and the owner key should be a multisig before real volume.
 - A seller must claim before a payer's timed withdrawal finalises. The settlement agent treats a pending withdrawal as the highest-priority work, and the seller kit defaults to a 24-hour withdrawal delay, not the 15-minute protocol minimum.
 - A seller's rate floor is a fixed number and the naira moves. Set too high, it blocks honest payouts; too low, it widens what a stolen operator key could take. The settlement agent reports when the market rate drifts from the floor.
-- The contracts were reviewed by an independent reviewer before deployment. The review found that a zero rate floor voided the payout invariant; the contract now rejects it.
+- **A floor is now the rate a thief would get, not a theoretical worst case.** With a public pool allowed as a venue, a holder of the operator key can reliably land a swap at exactly the floor. A token that needs two steps (USDC to USD₮ to cNGN) is exposed to two floors, one after the other. Set the floor of the first step as tightly as the second, and collect often so little is ever held.
+- The contracts were reviewed by an independent reviewer twice before deployment. The first review found that a zero rate floor voided the payout invariant; a route with no floor now cannot be used at all, and zero removes a route. The second led to the inbox.
 
 ## Hackathon mapping
 

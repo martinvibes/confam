@@ -52,7 +52,10 @@ export function routeFloorWad(
 ): bigint {
   const quoted = parseRateWad(rate);
   const shift = tokenOut.decimals - tokenIn.decimals;
-  return shift >= 0 ? quoted * 10n ** BigInt(shift) : quoted / 10n ** BigInt(-shift);
+  if (shift >= 0) return quoted * 10n ** BigInt(shift);
+  // Round up, so the stored floor is never looser than the rate the seller asked for.
+  const divisor = 10n ** BigInt(-shift);
+  return (quoted + divisor - 1n) / divisor;
 }
 
 /** The check `PayoutAccount` applies onchain: `received * 1e18 >= spent * floor`. */

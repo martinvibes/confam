@@ -119,7 +119,10 @@ describe.skipIf(!RPC)("tabs on a fork of Celo mainnet", () => {
       return receipt.contractAddress as Address;
     };
     const venueRegistry = await deploy("VenueRegistry", [deployer.address]);
-    const payoutAccountFactory = await deploy("PayoutAccountFactory", [venueRegistry]);
+    const payoutAccountFactory = await deploy("PayoutAccountFactory", [
+      venueRegistry,
+      celoAddresses.settlement,
+    ]);
     const walletDepositCollector = await deploy("WalletDepositCollector", [celoAddresses.settlement]);
     const allow = await deployerWallet.writeContract({
       address: venueRegistry,
@@ -154,7 +157,7 @@ describe.skipIf(!RPC)("tabs on a fork of Celo mainnet", () => {
       createFacilitator({ account: facilitatorKey, chain, rpcUrl: RPC as string, dataSuffix: TAG }),
     );
     const seller = await createSeller({
-      payoutAccount: payoutAccount.address,
+      inbox: payoutAccount.inbox,
       operator,
       facilitator,
       publicClient,
@@ -218,7 +221,7 @@ describe.skipIf(!RPC)("tabs on a fork of Celo mainnet", () => {
       };
       const agent = new SettlementAgent({
         channelManagers: seller.channelManagers,
-        payoutAccount: payoutAccount.address,
+        payoutAccount: payoutAccount.account,
         publicClient,
         operatorWallet: walletFor(operator),
         venues: [uniswapV3Venue(pool)],
@@ -229,9 +232,14 @@ describe.skipIf(!RPC)("tabs on a fork of Celo mainnet", () => {
 
       expect(report.warnings).toEqual([]);
       expect(report.holds).toEqual([]);
-      // Both tabs' latest vouchers are claimed, and each token is swept into the payout account.
+      // Both tabs' latest vouchers are claimed.
       expect(report.claims.reduce((total, claim) => total + claim.vouchers, 0)).toBe(2);
-      expect(report.settlements.map((s) => s.token)).toEqual([USDT.address, USDC.address]);
+      // One transaction settles both tokens into the inbox and moves them into the payout account.
+      expect(report.collected).toEqual([
+        { token: USDT.address, amount: REQUESTS * PRICE },
+        { token: USDC.address, amount: REQUESTS * PRICE },
+      ]);
+      expect(await balance(USDT.address, payoutAccount.inbox)).toBe(0n);
 
       // The USDC tab's earnings became USD₮ inside the account, at no worse than the 0.99 floor.
       expect(report.exchanges).toHaveLength(1);
@@ -250,9 +258,10 @@ describe.skipIf(!RPC)("tabs on a fork of Celo mainnet", () => {
       expect(payout.spent).toBe(REQUESTS * PRICE + exchange.received);
       expect(payout.rateWad).toBeGreaterThanOrEqual(nairaFloor);
       expect(await balance(CNGN.address, sellerWallet)).toBe(payout.received);
-      expect(await balance(USDT.address, payoutAccount.address)).toBe(0n);
-      expect(await balance(USDC.address, payoutAccount.address)).toBe(0n);
-      for (const { transaction } of [exchange, payout]) {
+      expect(await balance(USDT.address, payoutAccount.account)).toBe(0n);
+      expect(await balance(USDC.address, payoutAccount.account)).toBe(0n);
+      if (!report.collectTransaction) throw new Error("expected a collect transaction");
+      for (const transaction of [report.collectTransaction, exchange.transaction, payout.transaction]) {
         const tx = await publicClient.getTransaction({ hash: transaction });
         expect(tx.input.endsWith(TAG.slice(2)), "the agent's transactions carry the attribution tag").toBe(
           true,
@@ -261,6 +270,7 @@ describe.skipIf(!RPC)("tabs on a fork of Celo mainnet", () => {
 
       // Nothing new was earned, so a second tick has nothing to do.
       const idle = await agent.tick();
+      expect(idle.collectTransaction).toBeUndefined();
       expect(idle.exchanges).toEqual([]);
       expect(idle.payouts).toEqual([]);
 
