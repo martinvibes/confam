@@ -1,8 +1,9 @@
 /**
- * Money formatting for the two currencies Confam shows.
+ * Money formatting for the currencies Confam shows.
  *
- * Amounts are token base units as bigints. USD₮ and cNGN on Celo both use 6 decimals. Nothing here
- * uses floating point, and display always truncates: the interface never shows more than was paid.
+ * Amounts are token base units as bigints. Dollars and cNGN on Celo use 6 decimals; other payout
+ * tokens use 2 or 18. Nothing here uses floating point, and display always truncates: the interface
+ * never shows more than was paid.
  */
 
 const UNIT = 1_000_000n;
@@ -37,4 +38,19 @@ export function nairaFor(usdt: bigint, cngnPerUsdt: bigint): bigint {
 export function formatRate(cngnPerUsdt: bigint): string {
   const { whole, kobo } = formatNaira(cngnPerUsdt);
   return `${whole}.${kobo}`;
+}
+
+/** A local-currency amount of any token precision, split so the interface can set the cents smaller. */
+export function formatLocal(amount: bigint, decimals: number): { whole: string; cents: string } {
+  const unit = 10n ** BigInt(decimals);
+  const hundredths = decimals >= 2 ? (amount % unit) / 10n ** BigInt(decimals - 2) : 0n;
+  return { whole: group((amount / unit).toString()), cents: hundredths.toString().padStart(2, "0") };
+}
+
+/**
+ * The local currency a dollar amount buys at a quoted rate.
+ * @param perDollar base units of the local token bought by 1.000000 dollars, as Textile quotes it.
+ */
+export function localFor(usd: bigint, perDollar: bigint): bigint {
+  return (usd * perDollar) / UNIT;
 }

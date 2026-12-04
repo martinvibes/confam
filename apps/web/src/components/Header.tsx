@@ -61,10 +61,12 @@ export function Header() {
           <span
             className="rate-chip"
             title={
-              rate.stale ? "Textile could not be reached; this is the last rate read" : "Live from Textile FX"
+              rate.unreachable
+                ? "Textile could not be reached; this is the last rate read"
+                : "From Textile FX"
             }
           >
-            <i className="dot" data-state={rate.stale ? "stale" : "live"} />
+            <i className="dot" data-state={rate.unreachable ? "stale" : "live"} />
             <span>
               $1 = <b>₦{formatRate(rate.cngnPerUsdt)}</b>
             </span>

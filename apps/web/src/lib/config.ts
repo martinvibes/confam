@@ -14,3 +14,4 @@ export const CELO = {
 } as const;
 
 export const explorerAddress = (address: string) => `https://celoscan.io/address/${address}`;
+export const explorerTransaction = (hash: string) => `https://celoscan.io/tx/${hash}`;

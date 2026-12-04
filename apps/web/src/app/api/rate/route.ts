@@ -1,11 +1,13 @@
 import { getRate } from "@/lib/rate";
 
-export const revalidate = 15;
+/**
+ * The rates for every payout currency, as `next dev` serves them.
+ *
+ * The built site is static files, and a static file cannot be live. In production `server/main.ts`
+ * answers this same path with the same `getRate`, and the copy the build writes here is never served.
+ */
+export const dynamic = "force-static";
 
-/** The live naira rate, for the header chip, the hero figure and the console. */
 export async function GET() {
-  const rate = await getRate();
-  return Response.json(rate, {
-    headers: { "cache-control": "public, max-age=10, stale-while-revalidate=30" },
-  });
+  return Response.json(await getRate());
 }

@@ -43,7 +43,7 @@
 
 @theme inline {
   --font-display: var(--font-unbounded), "Unbounded", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), var(--font-geist-mono), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
 
   --color-bg: var(--bg);
@@ -522,293 +522,770 @@
     animation: rise 700ms var(--ease) 520ms both;
   }
 
-  /* ---------- Console: the counter ---------- */
-  .console-wrap {
-    position: relative;
-    max-width: 1040px;
-    margin: 48px auto 0;
-  }
-  .console {
-    position: relative;
-  }
-  .console-top {
+  /* ---------- The tab: two wallets and a paper slip ---------- */
+  .tab-story {
+    /* A column, not a grid: the controls stick to the bottom of the screen on a phone, and a grid item
+       can only stick inside its own row. */
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px 16px;
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--line);
+    flex-direction: column;
+    gap: 30px;
+    margin-top: 44px;
   }
-  .console-top .host {
-    font-family: var(--font-mono);
-    font-size: 0.9rem;
-    color: var(--ink-soft);
-  }
-  @media (width >= 68rem) {
-    .console[data-stamped="true"] .console-top {
-      padding-right: 96px;
+
+  /* Choosing the two sides */
+  .sides {
+    display: grid;
+    gap: 20px 40px;
+    @media (width >= 62rem) {
+      grid-template-columns: auto minmax(0, 1fr);
     }
   }
-  .console-top .state {
-    margin-left: auto;
+  .side {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+    @media (width >= 62rem) {
+      &[data-align="end"] {
+        justify-items: end;
+      }
+      &[data-align="end"] .picker {
+        justify-content: flex-end;
+      }
+    }
+  }
+  .side-label {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pick {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.86rem;
+    height: 44px;
+    padding: 0 16px 0 8px;
+    border-radius: 999px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface-2);
     color: var(--ink-soft);
+    font-weight: 650;
+    font-size: 0.93rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      transform 150ms var(--ease),
+      box-shadow 150ms ease,
+      background 200ms ease,
+      border-color 200ms ease,
+      color 200ms ease;
   }
-  .console-body {
-    display: grid;
-    @media (width >= 52rem) {
-      grid-template-columns: 1.08fr 1fr;
-    }
-  }
-  .console-log {
-    min-height: 268px;
-    padding: 20px;
-    border-bottom: 1px solid var(--line);
-    @media (width >= 52rem) {
-      border-bottom: 0;
-      border-right: 1px solid var(--line);
-    }
-  }
-  .console-log h3,
-  .console-totals h3 {
-    font-family: var(--font-sans);
-    font-size: 0.8rem;
-    font-weight: 600;
-    letter-spacing: 0;
-    color: var(--ink-mute);
-    margin-bottom: 12px;
-  }
-  .log-row {
-    display: grid;
-    grid-template-columns: 48px 1fr auto 62px;
-    gap: 10px;
-    align-items: center;
-    padding: 7px 0;
-    border-bottom: 1px solid var(--line);
+  .pick small {
     font-family: var(--font-mono);
-    font-size: 0.86rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink-soft);
-    animation: row-in 320ms var(--ease) both;
+    font-size: 0.72rem;
+    font-weight: 500;
+    opacity: 0.7;
   }
-  .log-row:last-child {
-    border-bottom: 0;
+  .pick:not(:disabled):not([aria-checked="true"]):hover {
+    border-color: var(--gold-3);
     color: var(--ink);
   }
-  .log-row .n {
-    color: var(--ink-mute);
+  .pick[aria-checked="true"] {
+    background: var(--gold);
+    color: var(--on-gold);
+    border-color: var(--hard);
+    box-shadow: 3px 3px 0 var(--hard);
   }
-  .log-row .price {
-    color: var(--ink);
+  .pick:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
   }
-  .log-row .signed {
-    text-align: right;
-    font-family: var(--font-sans);
-    font-weight: 600;
-    font-size: 0.78rem;
-    color: var(--ok);
-  }
-  .log-empty {
+  .coin {
     display: grid;
     place-items: center;
-    min-height: 200px;
-    text-align: center;
-    color: var(--ink-mute);
-    font-size: 0.95rem;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 11%, transparent);
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-style: normal;
+    font-weight: 700;
+    font-size: 0.66rem;
+    letter-spacing: -0.04em;
   }
-  .console-totals {
+  .pick[aria-checked="true"] .coin {
+    background: var(--on-gold);
+    color: var(--gold);
+  }
+
+  /* The stage: agent's wallet, the tab, seller's wallet */
+  .stage {
     display: grid;
-    gap: 18px;
-    align-content: start;
-    padding: 20px 22px 22px;
+    align-items: center;
+    @media (width >= 62rem) {
+      grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1.3fr) 56px minmax(0, 1fr);
+    }
   }
-  .figure {
+  .wallet {
+    display: grid;
+    gap: 14px;
+    padding: 20px;
+    border-radius: 18px;
+    background: var(--surface);
+    border: 1.5px solid var(--line);
+    transition:
+      background 500ms var(--ease),
+      color 500ms var(--ease),
+      border-color 500ms var(--ease),
+      box-shadow 500ms var(--ease);
+  }
+  .wallet-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 12px;
   }
-  .figure .n {
+  .wallet-head b {
+    display: block;
+    font-weight: 650;
+    font-size: 0.98rem;
+    line-height: 1.25;
+  }
+  .wallet-head small {
+    font-size: 0.82rem;
+    color: var(--ink-mute);
+  }
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--elevated);
+    border: 1px solid var(--line-strong);
+    color: var(--gold);
+  }
+  .wallet-amount {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
     font-family: var(--font-display);
     font-weight: 700;
-    font-size: clamp(2rem, 5vw, 2.875rem);
-    letter-spacing: -0.03em;
+    font-size: clamp(1.55rem, 2.3vw, 1.95rem);
+    letter-spacing: -0.035em;
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
-  .figure .u {
-    font-family: var(--font-mono);
-    font-size: 0.95rem;
+  .wallet-amount .cents {
+    font-size: 0.62em;
+    opacity: 0.8;
+  }
+  .wallet-amount .unit {
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    font-weight: 650;
+    letter-spacing: 0;
     color: var(--ink-mute);
   }
-  /* The naira side is a gold field. */
-  .naira {
-    padding: 16px 20px 18px;
-    border-radius: 14px;
+  .wallet p {
+    font-size: 0.9rem;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    @media (width >= 62rem) {
+      min-height: 2.9em;
+    }
+  }
+  .wallet-foot {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--ink-mute);
+  }
+  /* Gold is a surface wherever local money has been paid out. */
+  .wallet[data-paid="true"] {
     background: var(--gold);
     color: var(--on-gold);
+    border-color: var(--hard);
+    box-shadow: 6px 6px 0 var(--hard);
+  }
+  .wallet[data-paid="true"] .avatar {
+    background: var(--on-gold);
+    border-color: var(--on-gold);
+  }
+  .wallet[data-paid="true"] :is(small, p, .wallet-foot) {
+    color: color-mix(in srgb, var(--on-gold) 78%, transparent);
+  }
+  .wallet[data-paid="true"] .wallet-foot {
+    border-color: color-mix(in srgb, var(--on-gold) 22%, transparent);
+  }
+
+  /* The line money travels along. Vertical on a phone, horizontal on a desk. */
+  .wire {
+    position: relative;
+    justify-self: center;
+    width: 2px;
+    height: 34px;
+    background: repeating-linear-gradient(to bottom, var(--line-strong) 0 5px, transparent 5px 10px);
+    @media (width >= 62rem) {
+      width: 100%;
+      height: 2px;
+      background: repeating-linear-gradient(to right, var(--line-strong) 0 5px, transparent 5px 10px);
+    }
+  }
+  .wire i {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    border-radius: 999px;
+    background: var(--gold);
     border: 1.5px solid var(--hard);
-    box-shadow: 4px 4px 0 var(--hard);
+    opacity: 0;
+    @media (width >= 62rem) {
+      top: 50%;
+      left: 0;
+    }
   }
-  .naira h3 {
-    color: color-mix(in srgb, var(--on-gold) 72%, transparent);
+  .wire[data-flow="forward"] i {
+    animation: travel-y 1050ms var(--ease) both;
   }
-  .naira .n {
-    color: var(--navy);
+  .wire[data-flow="back"] i {
+    animation: travel-y 1000ms var(--ease) reverse both;
   }
-  .naira .rate {
-    margin-top: 8px;
+  /* A signature, not money: smaller, paper coloured, quick. */
+  .wire[data-flow="sign"] i {
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    background: var(--ink);
+    border-width: 0;
+    animation: travel-y 230ms linear both;
+  }
+  @media (width >= 62rem) {
+    .wire[data-flow="forward"] i {
+      animation-name: travel-x;
+    }
+    .wire[data-flow="back"] i {
+      animation-name: travel-x;
+    }
+    .wire[data-flow="sign"] i {
+      animation-name: travel-x;
+    }
+  }
+
+  /* The slip. Cream paper is used nowhere else on the page. */
+  .slip-holder {
+    position: relative;
+    width: 100%;
+    max-width: 460px;
+    margin-inline: auto;
+  }
+  .slip-shadow {
+    filter: drop-shadow(8px 8px 0 var(--hard));
+  }
+  .slip {
+    --paper: #f3ecd8;
+    --pen: #0e1524;
+    --pen-soft: #535c73;
+    padding: 22px 22px 36px;
+    border-radius: 8px 8px 0 0;
+    background: var(--paper);
+    color: var(--pen);
     font-family: var(--font-mono);
-    font-size: 0.8rem;
-    color: color-mix(in srgb, var(--on-gold) 80%, transparent);
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+    /* A torn bottom edge. */
+    mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 16px 100%;
   }
-  .console-notice {
-    display: flex;
-    align-items: flex-start;
+  .slip-head {
+    display: grid;
+    grid-template-columns: 1fr 76px;
     gap: 12px;
-    padding: 14px 20px;
-    border-top: 1px solid var(--line);
-    font-size: 0.93rem;
-    animation: rise 280ms var(--ease) both;
+    align-items: center;
+    min-height: 76px;
   }
-  .console-notice[data-tone="error"] {
-    background: color-mix(in srgb, var(--bad) 9%, var(--surface));
+  .slip-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
   }
-  .console-notice[data-tone="error"] svg {
-    color: var(--bad);
+  .slip-title b {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.12rem;
+    letter-spacing: -0.03em;
   }
-  .console-notice[data-tone="info"] {
-    background: color-mix(in srgb, var(--gold) 7%, var(--surface));
+  .slip-head p {
+    margin-top: 6px;
+    font-family: var(--font-sans);
+    font-size: 0.86rem;
+    color: var(--pen-soft);
   }
-  .console-notice[data-tone="info"] svg {
-    color: var(--gold);
+  .slip-chip {
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1.5px solid var(--pen);
+    font-family: var(--font-sans);
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.5;
   }
-  .console-notice svg {
-    flex: none;
-    margin-top: 2px;
+  .slip-chip[data-live="true"] {
+    background: var(--pen);
+    color: var(--paper);
   }
-  .console-notice b {
+  .slip-seal {
+    display: grid;
+    place-items: center;
+    width: 76px;
+    height: 76px;
+    border-radius: 999px;
+    border: 1.5px dashed color-mix(in srgb, var(--pen) 22%, transparent);
+  }
+  .slip-seal[data-stamped="true"] {
+    border-color: transparent;
+  }
+  .slip-stamp {
+    width: 88px;
+    margin: -6px;
+    color: #9a5a0c;
+    mix-blend-mode: multiply;
+    animation: stamp-in 620ms var(--ease) both;
+  }
+  .slip hr {
+    margin: 14px 0;
+    border: 0;
+    border-top: 1.5px dashed color-mix(in srgb, var(--pen) 32%, transparent);
+  }
+  .slip-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 3px 0;
+  }
+  .slip-row > span:first-child {
+    font-family: var(--font-sans);
+    font-size: 0.88rem;
+    color: var(--pen-soft);
+  }
+  .slip-total > span:first-child {
     font-weight: 650;
+    color: var(--pen);
   }
-  .console-notice p {
-    flex: 1;
+  .slip-total > span:last-child {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 1.22rem;
+    letter-spacing: -0.03em;
   }
-  .console-notice .icon-btn {
-    width: 28px;
-    height: 28px;
-    margin-top: -3px;
+  .slip-lines {
+    display: grid;
+    align-content: start;
+    min-height: 184px;
   }
-  .console-foot {
+  .slip-line {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto 16px;
+    gap: 8px;
+    align-items: center;
+    padding: 4px 0;
+    animation: print 240ms var(--ease) both;
+  }
+  .slip-line .n,
+  .slip-earlier {
+    color: var(--pen-soft);
+  }
+  .slip-line > span:nth-child(2) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .slip-line svg {
+    color: #18794f;
+  }
+  .slip-earlier {
+    padding: 4px 0 4px 30px;
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+  }
+  .slip-empty {
+    align-self: center;
+    max-width: 30ch;
+    margin: auto;
+    padding-block: 28px;
+    text-align: center;
+    font-family: var(--font-sans);
+    font-size: 0.93rem;
+    line-height: 1.5;
+    color: var(--pen-soft);
+  }
+  .slip-meter {
+    height: 5px;
+    margin-top: 12px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--pen) 13%, transparent);
+    overflow: hidden;
+  }
+  .slip-meter i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--pen);
+    transition: width 420ms var(--ease);
+  }
+  .slip-foot {
+    margin-top: 10px;
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    color: var(--pen-soft);
+  }
+
+  /* Where the money goes, as a sentence */
+  .route {
+    max-width: 62ch;
+    margin-inline: auto;
+    text-align: center;
+    font-size: 1.02rem;
+    line-height: 2.3;
+    color: var(--ink-soft);
+    text-wrap: balance;
+  }
+  /* A full stop never starts a line on its own. */
+  .route .keep {
+    white-space: nowrap;
+  }
+  .tok {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 12px 3px 4px;
+    border-radius: 999px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 650;
+    font-size: 0.92rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    vertical-align: middle;
+    transition:
+      border-color 300ms ease,
+      box-shadow 300ms ease,
+      background 300ms ease;
+  }
+  .tok .coin {
+    width: 22px;
+    height: 22px;
+    font-size: 0.56rem;
+  }
+  .tok[data-state="now"] {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 22%, transparent);
+  }
+  .tok[data-state="done"] {
+    border-color: color-mix(in srgb, var(--ok) 70%, transparent);
+    background: color-mix(in srgb, var(--ok) 12%, var(--surface));
+  }
+
+  /* The four moves, and the one button that makes the next one */
+  .tab-controls {
     display: grid;
     gap: 18px;
+    padding: 18px;
+    border-radius: 20px;
+    background: var(--surface);
+    border: 1.5px solid var(--hard);
+    box-shadow: 8px 8px 0 var(--hard);
+    @media (width >= 48rem) {
+      padding: 22px;
+    }
+  }
+  .steps {
+    display: flex;
+    gap: 8px;
+  }
+  .steps li {
+    display: flex;
     align-items: center;
-    padding: 18px 20px;
-    border-top: 1px solid var(--line);
-    background: var(--surface-2);
-    border-radius: 0 0 20px 20px;
-    @media (width >= 52rem) {
-      grid-template-columns: 1fr auto;
+    gap: 10px;
+    min-width: 0;
+    padding: 9px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    color: var(--ink-mute);
+    font-weight: 600;
+    font-size: 0.9rem;
+    white-space: nowrap;
+    transition:
+      color 250ms ease,
+      background 250ms ease,
+      border-color 250ms ease;
+    @media (width >= 62rem) {
+      flex: 1;
+    }
+  }
+  .steps .n {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1.5px solid currentColor;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 0.68rem;
+  }
+  .steps li[data-state="now"] {
+    flex: 1;
+    color: var(--ink);
+    border-color: var(--gold-3);
+    background: color-mix(in srgb, var(--gold) 9%, transparent);
+  }
+  .steps li[data-state="now"] .n {
+    background: var(--gold);
+    border-color: var(--gold);
+    color: var(--on-gold);
+  }
+  .steps li[data-state="done"] {
+    color: var(--ink-soft);
+  }
+  .steps li[data-state="done"] .n {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: var(--navy);
+  }
+  .tab-action {
+    display: grid;
+    gap: 16px;
+    align-items: center;
+    @media (width >= 62rem) {
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: 28px;
     }
   }
-  .console-foot .usage {
-    display: grid;
-    gap: 8px;
-  }
-  .console-foot .usage > div:first-child {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 4px 16px;
-    font-size: 0.84rem;
+  .tab-hint {
+    max-width: 64ch;
+    font-size: 1rem;
+    line-height: 1.5;
     color: var(--ink-soft);
+    @media (width >= 62rem) {
+      min-height: 3em;
+      display: flex;
+      align-items: center;
+    }
   }
-  .console-foot .actions {
+  .tab-action .actions {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-  }
-  .steps-track {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-  }
-  .steps-track span {
-    display: grid;
-    gap: 7px;
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--ink-mute);
-  }
-  .steps-track span::before {
-    content: "";
-    height: 4px;
-    border-radius: 99px;
-    background: color-mix(in srgb, var(--ink) 12%, transparent);
-    transition: background 300ms ease;
-  }
-  .steps-track span[data-done="true"],
-  .steps-track span[data-now="true"] {
-    color: var(--ink);
-  }
-  .steps-track span[data-done="true"]::before {
-    background: var(--gold);
-  }
-  .steps-track span[data-now="true"]::before {
-    background: linear-gradient(
-      90deg,
-      var(--gold) 0 50%,
-      color-mix(in srgb, var(--ink) 12%, transparent) 50%
-    );
-    background-size: 200% 100%;
-    animation: fill 900ms linear infinite;
-  }
-  .console-stamp {
-    position: absolute;
-    z-index: 2;
-    width: 132px;
-    right: -18px;
-    top: -58px;
-    filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.4));
-    animation: stamp-in 760ms var(--ease) both;
-    @media (width >= 68rem) {
-      width: 150px;
-      right: -74px;
-      top: -86px;
+    @media (width >= 62rem) {
+      justify-content: flex-end;
     }
   }
-  .console-note {
-    margin-top: 22px;
+  /* The second button says the same thing in fewer words where there is no room. */
+  .tab-action .narrow {
+    display: none;
+  }
+  @media (width < 30rem) {
+    .tab-action .wide {
+      display: none;
+    }
+    .tab-action .narrow {
+      display: inline;
+    }
+  }
+
+  /* Stacked, the wallets and the slip are taller than the screen. The controls ride along its bottom
+     edge so the next move is always in reach, and the four steps shrink to a progress line. */
+  @media (width < 62rem) {
+    .tab-controls {
+      position: sticky;
+      bottom: 12px;
+      z-index: 30;
+      gap: 12px;
+      padding: 14px;
+      border-radius: 18px;
+      box-shadow: 5px 5px 0 var(--hard);
+    }
+    .steps {
+      gap: 5px;
+    }
+    .steps li {
+      position: relative;
+      flex: 1;
+      height: 4px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: var(--line-strong);
+    }
+    .steps li[data-state="now"] {
+      background: var(--gold);
+    }
+    .steps li[data-state="done"] {
+      background: var(--ok);
+    }
+    .steps .n {
+      display: none;
+    }
+    .steps .step-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .tab-action {
+      gap: 12px;
+    }
+    .tab-hint {
+      font-size: 0.92rem;
+      line-height: 1.42;
+    }
+    .tab-action .btn {
+      padding-inline: 14px;
+    }
+    .tab-action .btn-primary {
+      flex: 1 1 auto;
+    }
+  }
+  .tab-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 14px;
+    border-radius: 12px;
+    font-size: 0.93rem;
+    animation: rise 260ms var(--ease) both;
+  }
+  .tab-notice[data-tone="error"] {
+    background: color-mix(in srgb, var(--bad) 13%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
+  }
+  .tab-notice[data-tone="error"] svg {
+    color: var(--bad);
+  }
+  .tab-notice[data-tone="info"] {
+    background: color-mix(in srgb, var(--gold) 9%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--gold-3) 40%, transparent);
+  }
+  .tab-notice[data-tone="info"] svg {
+    color: var(--gold);
+  }
+  .tab-notice > svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  .tab-notice p {
+    flex: 1;
+    color: var(--ink-soft);
+  }
+  .tab-notice b {
+    color: var(--ink);
+  }
+  .tab-notice .icon-btn {
+    width: 28px;
+    height: 28px;
+    margin: -2px -2px 0 0;
+  }
+  .tab-note {
+    max-width: 68ch;
+    margin-inline: auto;
     text-align: center;
     font-size: 0.86rem;
     color: var(--ink-mute);
+    text-wrap: balance;
   }
-  .facts {
-    max-width: 1040px;
-    margin: 44px auto 0;
+
+  /* The same tab, run with real money */
+  .proof {
     display: grid;
-    gap: 24px;
-    padding-top: 24px;
+    gap: 32px;
+    margin-top: 72px;
+    padding-top: 56px;
     border-top: 1px solid var(--line);
-    @media (width >= 48rem) {
-      grid-template-columns: repeat(3, 1fr);
+    @media (width >= 62rem) {
+      grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+      gap: 56px;
+      align-items: start;
     }
   }
-  .facts b {
-    display: block;
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 1.02rem;
-    letter-spacing: -0.02em;
+  .proof h3 {
+    margin-top: 18px;
+    font-size: clamp(1.4rem, 2.6vw, 1.9rem);
+    max-width: 16ch;
   }
-  .facts span {
-    display: block;
-    margin-top: 6px;
-    max-width: 32ch;
+  .proof p {
+    margin-top: 14px;
+    max-width: 44ch;
     color: var(--ink-soft);
-    font-size: 0.95rem;
+  }
+  .proof p b {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--gold);
+  }
+  .ledger li {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 2px 16px;
+    align-items: baseline;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--line);
+    @media (width >= 40rem) {
+      grid-template-columns: 96px minmax(0, 1fr) auto;
+      padding: 15px 22px;
+    }
+  }
+  .ledger li:last-child {
+    border-bottom: 0;
+  }
+  .ledger b {
+    font-weight: 650;
+  }
+  .ledger span {
+    font-size: 0.92rem;
+    color: var(--ink-soft);
+  }
+  .ledger a,
+  .ledger em {
+    grid-column: 2;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-style: normal;
+    white-space: nowrap;
+    @media (width >= 40rem) {
+      grid-column: 3;
+      justify-self: end;
+    }
+  }
+  .ledger a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--gold);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--gold) 40%, transparent);
+    text-underline-offset: 3px;
+  }
+  .ledger a:hover {
+    text-decoration-color: var(--gold);
+  }
+  .ledger em {
+    color: var(--ink-mute);
   }
 
   /* ---------- Gold band ---------- */
@@ -959,8 +1436,12 @@
   .bill .stamp {
     position: absolute;
     width: 104px;
-    right: -30px;
+    /* Hangs off the card's corner, but never past the edge of a phone. */
+    right: -6px;
     top: -86px;
+    @media (width >= 40rem) {
+      right: -30px;
+    }
     @media (width >= 68rem) {
       right: -58px;
     }
@@ -970,6 +1451,8 @@
   /* ---------- Developers ---------- */
   .dev {
     display: grid;
+    /* Without a zero minimum the code block's longest line sets the column, and the page, wider than a phone. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 40px;
     @media (width >= 60rem) {
       grid-template-columns: 0.95fr 1.05fr;
@@ -1062,11 +1545,12 @@
   }
 
   /* ---------- Toasts ---------- */
+  /* Under the header on a small screen, where the tab's controls hold the bottom edge. */
   .toasts {
     position: fixed;
     z-index: 60;
+    top: calc(var(--header-h) + 12px);
     right: 16px;
-    bottom: 16px;
     left: 16px;
     display: grid;
     gap: 12px;
@@ -1075,8 +1559,11 @@
     @media (width >= 40rem) {
       left: auto;
       right: 24px;
-      bottom: 24px;
       width: 400px;
+    }
+    @media (width >= 62rem) {
+      top: auto;
+      bottom: 24px;
     }
   }
   .toast {
@@ -1218,14 +1705,42 @@
       transform: none;
     }
   }
-  @keyframes row-in {
+  @keyframes print {
     from {
       opacity: 0;
-      transform: translateY(-6px);
+      transform: translateY(-7px);
     }
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+  @keyframes travel-x {
+    0% {
+      left: 0;
+      opacity: 0;
+    }
+    15%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      left: 100%;
+      opacity: 0;
+    }
+  }
+  @keyframes travel-y {
+    0% {
+      top: 0;
+      opacity: 0;
+    }
+    15%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      top: 100%;
+      opacity: 0;
     }
   }
   @keyframes fill {

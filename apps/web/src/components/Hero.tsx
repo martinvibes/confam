@@ -56,9 +56,9 @@ export function Hero({ backdrop }: { backdrop?: ReactNode }) {
         </div>
 
         <div className="hero-meta">
-          <i className="dot" data-state={rate.stale ? "stale" : "live"} />
+          <i className="dot" data-state={rate.unreachable ? "stale" : "live"} />
           <span suppressHydrationWarning>
-            {rate.stale
+            {rate.unreachable
               ? `Textile can't be reached. Showing ₦${formatRate(rate.cngnPerUsdt)} per dollar, last read ${clock.format(rate.asOf)} WAT.`
               : `₦${formatRate(rate.cngnPerUsdt)} per dollar, from Textile FX at ${clock.format(rate.asOf)} WAT`}
           </span>

@@ -1,10 +1,12 @@
 import { CopyButton } from "@/components/CopyButton";
 import { Hero } from "@/components/Hero";
+import { MainnetRun } from "@/components/MainnetRun";
 import { Reveal } from "@/components/Reveal";
 import { Rosette } from "@/components/Rosette";
 import { Stamp } from "@/components/Stamp";
-import { TabConsole } from "@/components/TabConsole";
+import { TabStory } from "@/components/tab/TabStory";
 import { CELO, explorerAddress, REPO_URL } from "@/lib/config";
+import { DEPLOYMENT } from "@/lib/mainnet";
 
 const BUYER_SNIPPET = `import { createBuyer, viemDepositSender } from "@confam/sdk";
 
@@ -23,7 +25,7 @@ const response = await buyer.fetch("https://seller.example/rate");`;
 const MOVES = [
   {
     title: "Held",
-    body: "The buyer's wallet deposits dollars into the official x402 channel contract on Celo.",
+    body: "The buyer's wallet deposits USDT, USDC or USAT into the official x402 channel contract on Celo.",
   },
   {
     title: "Proven",
@@ -32,7 +34,7 @@ const MOVES = [
   { title: "Released", body: "The seller claims the proven total. Anything unspent goes back to the buyer." },
   {
     title: "Paid in naira",
-    body: "The seller's account converts on Textile, above their minimum rate, to their wallet.",
+    body: "The seller's account converts on Textile, above their minimum rate. Rupiah, pesos and reais work the same way.",
   },
 ];
 
@@ -44,31 +46,20 @@ export default function Home() {
       <section className="section" id="tabs">
         <div className="wrap">
           <Reveal>
-            <h2 className="section-title">Watch a tab run.</h2>
+            <h2 className="section-title">Run a tab.</h2>
             <p className="section-lede">
-              An agent opens a tab with a paid API, pays for each call with a signature, and the seller
-              collects once, in naira. Open one and see.
+              An agent buys from a seller a few cents at a time, in dollars. The seller is paid once, in their
+              own currency. Choose the two sides, then press the button.
             </p>
           </Reveal>
 
           <Reveal delay={120}>
-            <TabConsole />
+            <TabStory />
           </Reveal>
 
-          <div className="facts">
-            <div>
-              <b>Open a tab from the wallet</b>
-              <span>The deposit is the wallet's own transaction, so its spending limit applies.</span>
-            </div>
-            <div>
-              <b>Pay with signed IOUs</b>
-              <span>Each request carries a running total. It takes about 10 ms and costs no gas.</span>
-            </div>
-            <div>
-              <b>Collect once, in naira</b>
-              <span>The contract converts the total on Textile and pays the seller's wallet.</span>
-            </div>
-          </div>
+          <Reveal>
+            <MainnetRun />
+          </Reveal>
         </div>
       </section>
 
@@ -180,21 +171,23 @@ export default function Home() {
                 batch-settlement contract
               </a>{" "}
               on Celo, so any standard x402 client can pay a Confam seller. Buyers can pay in USDT, USDC or
-              USAT, and the seller is paid in naira either way. Confam adds that payout, deposits a wallet can
-              limit, and the service that runs it.
+              USAT, and the seller is paid in naira, rupiah, pesos or reais. Confam adds that payout, deposits
+              a wallet can limit, and the agent that runs it.
             </p>
             <ul className="status-list">
               <li>
-                <span>Settlement contracts, independently reviewed</span>
-                <span className="chip chip-ok">52 tests</span>
+                <a className="link" href={explorerAddress(DEPLOYMENT.payoutAccountFactory)}>
+                  Contracts on Celo mainnet
+                </a>
+                <span className="chip chip-ok">Live</span>
               </li>
               <li>
-                <span>Buyer and seller kit, end to end on a fork of mainnet</span>
-                <span className="chip chip-ok">Working</span>
+                <span>Paid in USDC, paid out in naira through Textile</span>
+                <span className="chip chip-ok">Done for real</span>
               </li>
               <li>
-                <span>Celo mainnet deployment</span>
-                <span className="chip chip-wait">Next</span>
+                <span>Contracts and kit, independently reviewed twice</span>
+                <span className="chip chip-ok">127 tests</span>
               </li>
               <li>
                 <span>Job escrow</span>

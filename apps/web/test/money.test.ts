@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatNaira, formatRate, formatUsdt, nairaFor } from "@/lib/money";
+import { formatLocal, formatNaira, formatRate, formatUsdt, localFor, nairaFor } from "@/lib/money";
 
 describe("money", () => {
   it("formats USD₮ base units with a fixed number of decimals, truncating", () => {
@@ -28,5 +28,21 @@ describe("money", () => {
 
   it("formats a rate as naira per dollar", () => {
     expect(formatRate(1_445_298_303n)).toBe("1,445.29");
+  });
+
+  it("formats a local amount of any token precision to two places, truncating", () => {
+    expect(formatLocal(1_525_518_709n, 6)).toEqual({ whole: "1,525", cents: "51" }); // cNGN
+    expect(formatLocal(1_850_284n, 2)).toEqual({ whole: "18,502", cents: "84" }); // IDRX
+    expect(formatLocal(1_734_440_705_017_000_902_088n, 18)).toEqual({ whole: "1,734", cents: "44" }); // wARS
+    expect(formatLocal(5_601_113_107_951_184_036n, 18)).toEqual({ whole: "5", cents: "60" }); // wBRL
+    expect(formatLocal(0n, 18)).toEqual({ whole: "0", cents: "00" });
+    expect(formatLocal(9n, 2)).toEqual({ whole: "0", cents: "09" });
+  });
+
+  it("converts dollars to any local currency at the rate one dollar buys", () => {
+    // Textile previews: 1.000000 USD₮ buys 18,502.84 IDRX and 1,734.44 wARS.
+    expect(localFor(1_100_000n, 1_850_284n)).toBe(2_035_312n);
+    expect(localFor(2_000_000n, 1_734_440_705_017_000_902_088n)).toBe(3_468_881_410_034_001_804_176n);
+    expect(localFor(0n, 1_850_284n)).toBe(0n);
   });
 });

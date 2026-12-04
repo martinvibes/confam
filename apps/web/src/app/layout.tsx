@@ -36,8 +36,6 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#0e1524" };
 
-export const revalidate = 30;
-
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const rate = await getRate();
 
