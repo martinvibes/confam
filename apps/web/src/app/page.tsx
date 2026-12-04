@@ -5,7 +5,7 @@ import { Reveal } from "@/components/Reveal";
 import { Rosette } from "@/components/Rosette";
 import { Stamp } from "@/components/Stamp";
 import { TabStory } from "@/components/tab/TabStory";
-import { CELO, explorerAddress, REPO_URL } from "@/lib/config";
+import { CELO, explorerAddress, explorerTransaction, REPO_URL } from "@/lib/config";
 import { DEPLOYMENT } from "@/lib/mainnet";
 
 const BUYER_SNIPPET = `import { createBuyer, viemDepositSender } from "@confam/sdk";
@@ -186,8 +186,14 @@ export default function Home() {
                 <span className="chip chip-ok">Done for real</span>
               </li>
               <li>
+                <a className="link" href={explorerTransaction(DEPLOYMENT.agentRegistration)}>
+                  Settlement agent on the ERC-8004 registry
+                </a>
+                <span className="chip chip-ok">Agent {DEPLOYMENT.agentId}</span>
+              </li>
+              <li>
                 <span>Contracts and kit, independently reviewed twice</span>
-                <span className="chip chip-ok">127 tests</span>
+                <span className="chip chip-ok">132 tests</span>
               </li>
               <li>
                 <span>Job escrow</span>

@@ -10,6 +10,9 @@ export const DEPLOYMENT = {
   payoutAccountFactory: "0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A",
   walletDepositCollector: "0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669",
   agentWallet: "0xe28280d584edc4236bC629a28F51BFF66f220e0F",
+  /** The agent wallet's id on the ERC-8004 identity registry, and the transaction that registered it. */
+  agentId: 10256,
+  agentRegistration: "0xfa84e4d167cde088f6db0b934231a6cb41f735c6cbb9183ac6e4b85ef69c1a96",
 } as const;
 
 export interface RunStep {

@@ -4,6 +4,7 @@ export * from "./buyer";
 export * from "./celo";
 export * from "./eoa";
 export * from "./facilitator";
+export * from "./identity";
 export * from "./payout-plan";
 export * from "./rate";
 export * from "./read-your-writes";

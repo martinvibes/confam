@@ -1,0 +1,9 @@
+{
+  "chainId": 42220,
+  "registry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+  "agentId": 10256,
+  "owner": "0xe28280d584edc4236bC629a28F51BFF66f220e0F",
+  "agentURI": "https://raw.githubusercontent.com/martinvibes/confam/main/apps/web/public/.well-known/agent-registration.json",
+  "transaction": "0xfa84e4d167cde088f6db0b934231a6cb41f735c6cbb9183ac6e4b85ef69c1a96",
+  "registeredAt": "2026-12-04T23:23:58.480Z"
+}

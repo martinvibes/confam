@@ -57,16 +57,18 @@ The design, including what has and has not been verified on mainnet, is in [docs
 
 Deployed on 4 December 2026 at block 84,521,562. Addresses and deployment transactions are in [`deployments/celo.json`](deployments/celo.json).
 
-| Contract | Address |
-|---|---|
-| `VenueRegistry` | [`0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7`](https://celoscan.io/address/0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7) |
-| `PayoutAccountFactory` | [`0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A`](https://celoscan.io/address/0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A) |
-| `PayoutAccount` (implementation) | [`0x93A620D9B51296c11844813dec30231e6B8272C9`](https://celoscan.io/address/0x93A620D9B51296c11844813dec30231e6B8272C9) |
-| `Inbox` (implementation) | [`0x5420815079A260869654BDE26F30139176Be4904`](https://celoscan.io/address/0x5420815079A260869654BDE26F30139176Be4904) |
-| `WalletDepositCollector` | [`0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669`](https://celoscan.io/address/0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669) |
-| `x402BatchSettlement` (x402's own, not ours) | [`0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003`](https://celoscan.io/address/0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003) |
+| Contract | Address | Source |
+|---|---|---|
+| `VenueRegistry` | [`0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7`](https://celoscan.io/address/0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7) | [verified](https://repo.sourcify.dev/42220/0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7) |
+| `PayoutAccountFactory` | [`0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A`](https://celoscan.io/address/0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A) | [verified](https://repo.sourcify.dev/42220/0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A) |
+| `PayoutAccount` (implementation) | [`0x93A620D9B51296c11844813dec30231e6B8272C9`](https://celoscan.io/address/0x93A620D9B51296c11844813dec30231e6B8272C9) | [verified](https://repo.sourcify.dev/42220/0x93A620D9B51296c11844813dec30231e6B8272C9) |
+| `Inbox` (implementation) | [`0x5420815079A260869654BDE26F30139176Be4904`](https://celoscan.io/address/0x5420815079A260869654BDE26F30139176Be4904) | [verified](https://repo.sourcify.dev/42220/0x5420815079A260869654BDE26F30139176Be4904) |
+| `WalletDepositCollector` | [`0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669`](https://celoscan.io/address/0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669) | [verified](https://repo.sourcify.dev/42220/0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669) |
+| `x402BatchSettlement` (x402's own, not ours) | [`0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003`](https://celoscan.io/address/0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003) | |
 
-The settlement agent's wallet is [`0xe28280d584edc4236bC629a28F51BFF66f220e0F`](https://celoscan.io/address/0xe28280d584edc4236bC629a28F51BFF66f220e0F). Every transaction it sends carries the builder code `celo_d9ac5d1d31a2` as an ERC-8021 suffix.
+The source of all five is verified on Sourcify as an exact match of both the creation and the runtime bytecode.
+
+The settlement agent's wallet is [`0xe28280d584edc4236bC629a28F51BFF66f220e0F`](https://celoscan.io/address/0xe28280d584edc4236bC629a28F51BFF66f220e0F). It is **agent 10256** on Celo's ERC-8004 identity registry ([registration](https://celoscan.io/tx/0xfa84e4d167cde088f6db0b934231a6cb41f735c6cbb9183ac6e4b85ef69c1a96), [registration file](apps/web/public/.well-known/agent-registration.json), [record](deployments/agent.json)). Every transaction it sends carries the builder code `celo_d9ac5d1d31a2` as an ERC-8021 suffix.
 
 **A real tab, start to finish.** [`apps/demo`](apps/demo) runs a paid API, a buyer agent and the seller's settlement agent against mainnet. The second run, in one pass:
 
@@ -169,7 +171,7 @@ pnpm build   # exports the site to apps/web/out and bundles the server to apps/w
 pnpm start   # http://localhost:3210, or $PORT
 ```
 
-The site is exported as static files. The one live thing is the rate, and Textile does not let a browser read its prices directly, so [`apps/web/server`](apps/web/server) is a small Node server that serves the files and answers `/api/rate`. It has no framework and no dependencies, and idles at about 50 MB where the Next.js server needs twice that, which is what lets it run on a host with a 105 MB memory limit. [`railpack.json`](railpack.json) tells a Railpack host how to start it.
+The site is exported as static files. The one live thing is the rate, and Textile does not let a browser read its prices directly, so [`apps/web/server`](apps/web/server) is a small Node server that serves the files and answers `/api/rate`. It has no framework and no dependencies, and idles under 60 MB where the Next.js server needs over 100, which is what lets it run on a host with a 105 MB memory limit. [`railpack.json`](railpack.json) tells a Railpack host how to start it.
 
 Run a real tab with your own keys. Copy `.env.example` to `.env`, fund the deployer wallet with a few CELO and about 1.50 USDC, and rehearse on a fork before spending anything:
 
@@ -178,6 +180,7 @@ anvil --fork-url https://forno.celo.org --port 8599
 CELO_RPC_URL=http://127.0.0.1:8599 POOL_PAYOUT=1 pnpm --filter @confam/demo tab   # rehearsal
 pnpm --filter @confam/demo tab      # mainnet: a 1.20 USDC tab, 1.05 of it spent, paid out in naira
 pnpm --filter @confam/demo settle   # run the settlement agent again, for example after a held payout
+pnpm --filter @confam/demo register # give the agent wallet its ERC-8004 identity, once
 ```
 
 Tests against live Celo mainnet state are opt-in:
@@ -197,12 +200,13 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 - [x] Settlement contracts: `WalletDepositCollector`, `PayoutAccount`, `PayoutAccountFactory`, `VenueRegistry`, `VenueSwap`
 - [x] 68 offline contract tests, including the full tab lifecycle against the unmodified x402 reference contract
 - [x] 6 Celo mainnet fork tests against the deployed reference contract, real USD₮ and real cNGN
-- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 59 offline tests
+- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, ERC-8004 registration, 64 offline tests
 - [x] Pay in USD₮, USDC or USA₮; be paid in cNGN, IDRX, wARS or wBRL, with a rate floor per conversion
 - [x] A `batch-settlement` facilitator for Celo, usable in process or over HTTP
 - [x] End-to-end test of the whole product on a fork of Celo mainnet
-- [x] Web app: live naira rate from Textile, an interactive tab with real voucher signatures, 16 tests
-- [x] Mainnet deployment, and two real tabs paid in USDC and paid out in naira through Textile, every transaction tagged
+- [x] Web app: live rates from Textile, a tab you can run in any of three dollars and four local currencies with real voucher signatures, and a dependency-free server to host it, 64 tests
+- [x] Mainnet deployment, source verified, and two real tabs paid in USDC and paid out in naira through Textile, every transaction tagged
+- [x] The settlement agent registered on the ERC-8004 identity registry as agent 10256
 - [x] A transport that reads its own writes on a load-balanced public RPC
 - [ ] `ConfamJobs` escrow
 

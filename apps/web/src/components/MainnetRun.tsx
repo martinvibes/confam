@@ -18,9 +18,15 @@ export function MainnetRun() {
           <b>{MAINNET_RUN.paidOut}</b> through Textile FX. Six transactions in all. Each one is public.
         </p>
         <p>
+          The seller's settlement agent is{" "}
+          <a className="link" href={explorerTransaction(DEPLOYMENT.agentRegistration)}>
+            agent {DEPLOYMENT.agentId}
+          </a>{" "}
+          on Celo's ERC-8004 identity registry.{" "}
           <a className="link" href={explorerAddress(DEPLOYMENT.agentWallet)}>
-            See the settlement agent's wallet
+            See its wallet
           </a>
+          .
         </p>
       </div>
 

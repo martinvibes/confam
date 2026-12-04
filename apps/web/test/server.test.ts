@@ -97,6 +97,14 @@ describe("candidates", () => {
     expect(candidates("/a\\..\\..\\secret.txt")).toEqual([]);
   });
 
+  it("serves .well-known, the one hidden folder that is meant to be public", () => {
+    expect(candidates("/.well-known/agent-registration.json")).toEqual([
+      ".well-known/agent-registration.json",
+    ]);
+    expect(candidates("/.well-known/../.env")).toEqual([]);
+    expect(candidates("/.well-known/.secret")).toEqual([]);
+  });
+
   it("refuses hidden files, null bytes and broken encoding", () => {
     expect(candidates("/.env")).toEqual([]);
     expect(candidates("/a/.git/config")).toEqual([]);

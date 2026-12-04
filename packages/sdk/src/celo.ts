@@ -16,6 +16,8 @@ export const celoAddresses = {
   uniswapRouter: "0x5615CDAb10dc425a742d643d949a7F474C01abc4",
   /** Uniswap v3 QuoterV2. */
   uniswapQuoter: "0x82825d0554fA07f7FC52Ab63c961F330fdEFa8E8",
+  /** ERC-8004 identity registry: where agents are registered. The same address on every chain. */
+  identityRegistry: "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
 } as const satisfies Record<string, Address>;
 
 export interface TokenInfo {

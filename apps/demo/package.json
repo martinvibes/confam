@@ -8,6 +8,7 @@
   "scripts": {
     "tab": "tsx --env-file=../../.env src/run-tab.ts",
     "settle": "tsx --env-file=../../.env src/settle.ts",
+    "register": "tsx --env-file=../../.env src/register-agent.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

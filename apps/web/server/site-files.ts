@@ -20,7 +20,7 @@ const TYPES: Record<string, string> = {
 /**
  * The files that could answer a request path, in the order to try them, relative to the site folder.
  * Empty when the path is one this server never serves: anything that climbs out of the folder, hidden
- * files, and paths that do not decode.
+ * files other than those in `.well-known`, and paths that do not decode.
  */
 export function candidates(pathname: string): string[] {
   let path: string;
@@ -32,8 +32,11 @@ export function candidates(pathname: string): string[] {
   if (path.includes("\0") || path.includes("\\")) return [];
 
   const parts = path.split("/").filter(Boolean);
-  // One rule covers "..", "." and dotfiles such as ".env".
-  if (parts.some((part) => part.startsWith("."))) return [];
+  // One rule covers "..", "." and dotfiles such as ".env". The exception is the folder standards
+  // publish under, and only as the first step of the path.
+  const hidden = (part: string, index: number) =>
+    part.startsWith(".") && !(index === 0 && part === ".well-known");
+  if (parts.some(hidden)) return [];
   if (parts.length === 0) return ["index.html"];
 
   const file = parts.join("/");

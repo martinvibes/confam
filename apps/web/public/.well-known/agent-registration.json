@@ -1,0 +1,23 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Confam settlement agent",
+  "description": "Settles x402 batch-settlement tabs for sellers on Celo. It claims what a buyer's signed vouchers prove, collects it into the seller's payout account, swaps other dollar stablecoins to USDT when it has to, and sells the USDT for the seller's own currency on Textile FX, never below the floor the seller set. It holds no funds of its own: the contracts only let it move a seller's earnings to that seller's recipient.",
+  "image": "https://raw.githubusercontent.com/martinvibes/confam/main/apps/web/public/agent.png",
+  "services": [
+    {
+      "name": "web",
+      "endpoint": "https://github.com/martinvibes/confam"
+    }
+  ],
+  "x402Support": true,
+  "active": true,
+  "registrations": [
+    {
+      "agentId": 10256,
+      "agentRegistry": "eip155:42220:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432"
+    }
+  ],
+  "supportedTrust": [
+    "reputation"
+  ]
+}
