@@ -129,8 +129,12 @@ Any party may call `release`; the conditions, not the caller, decide. This is sp
 | Stablecoin Corridors | Every payout is a tagged Textile USD₮ → cNGN conversion inside the product flow, to a recipient outside the team |
 | Self Agent ID | `ConfamJobs` gates release on three distinct verified humans and makes first real use of the validation registry |
 
+## Verified on mainnet
+
+- A Textile firm quote that names a plain contract as taker, requested with a self-serve API key. On 4 December 2026 Textile issued such quotes for the demo seller's `PayoutAccount` and the account filled them (transactions `0x51d2a050…b8a2` and `0xdf591cbf…8a43`). Each quote was two orders from two makers, one a vault filled through the vault order executor, in one call to the reactor. Textile holds the taker's balance against a firm quote until it expires, about two minutes, so a second quote cannot be requested in that time.
+- A wallet-sent deposit into the deployed `x402BatchSettlement` through `WalletDepositCollector`, vouchers, a claim, and collection through the seller's `Inbox`.
+
 ## Unverified
 
-- A Textile firm quote that names a plain contract as taker, requested with a self-serve API key. The onchain half is verified: `contracts/test/fork/TextileReplay.t.sol` replays two real mainnet USD₮ → cNGN fills through a `PayoutAccount` placed at the original taker's address, against the live reactor, maker signatures and fee controller. What remains is the API issuing such a quote for our own account.
 - How an Altana session cap accounts for tokens pulled by an allowlisted contract.
 - Whether Celo's attribution indexer credits the Schema 2 suffix the official facilitator writes on claims.

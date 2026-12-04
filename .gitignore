@@ -29,3 +29,6 @@ reports/
 .DS_Store
 .vscode/
 .idea/
+
+# Foundry writes a timestamped copy of each broadcast next to run-latest.json.
+contracts/broadcast/**/run-1*.json

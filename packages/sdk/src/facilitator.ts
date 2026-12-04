@@ -4,7 +4,15 @@ import type { Network, PaymentPayload, PaymentRequirements, SupportedResponse } 
 import { toFacilitatorEvmSigner } from "@x402/evm";
 import { BatchSettlementEvmScheme } from "@x402/evm/batch-settlement/facilitator";
 import { Hono } from "hono";
-import { type Chain, createWalletClient, type Hex, http, type LocalAccount, publicActions } from "viem";
+import {
+  type Chain,
+  createWalletClient,
+  type Hex,
+  http,
+  type LocalAccount,
+  publicActions,
+  type Transport,
+} from "viem";
 import { CELO_NETWORK } from "./celo";
 
 export interface FacilitatorOptions {
@@ -12,6 +20,11 @@ export interface FacilitatorOptions {
   account: LocalAccount;
   chain: Chain;
   rpcUrl: string;
+  /**
+   * The transport to reach the chain through. Defaults to plain HTTP to `rpcUrl`. On a public,
+   * load-balanced endpoint pass the seller's shared `readYourWritesHttp` transport.
+   */
+  transport?: Transport;
   network?: Network;
   /** ERC-8021 attribution suffix appended to every transaction the facilitator sends. */
   dataSuffix?: Hex;
@@ -29,7 +42,8 @@ export interface FacilitatorOptions {
  */
 export function createFacilitator(options: FacilitatorOptions): x402Facilitator {
   const { account, chain, rpcUrl, dataSuffix } = options;
-  const client = createWalletClient({ account, chain, transport: http(rpcUrl) }).extend(publicActions);
+  const transport = options.transport ?? http(rpcUrl);
+  const client = createWalletClient({ account, chain, transport }).extend(publicActions);
 
   const signer = toFacilitatorEvmSigner({
     address: account.address,

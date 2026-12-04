@@ -1,0 +1,25 @@
+{
+  "name": "@confam/demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runs a real Confam tab end to end: a paid API, a buyer agent, and the seller's settlement agent.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "tab": "tsx --env-file=../../.env src/run-tab.ts",
+    "settle": "tsx --env-file=../../.env src/settle.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@confam/sdk": "workspace:*",
+    "@hono/node-server": "^2.1.11",
+    "@x402/hono": "2.33.0",
+    "hono": "^4.13.23",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3"
+  }
+}

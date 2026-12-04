@@ -1,0 +1,78 @@
+{
+  "kind": "tab",
+  "at": "2026-12-04T22:26:46.688Z",
+  "builderCode": "celo_d9ac5d1d31a2",
+  "agentWallet": "0xe28280d584edc4236bC629a28F51BFF66f220e0F",
+  "chainId": 42220,
+  "buyer": "0xc5e1C23387ae9E2c007cf137148D796bB1422Ed6",
+  "payoutAccount": "0xf80D4Ce5fD6Cd8307706E9CE3758119F72372fa6",
+  "inbox": "0xd34329280fD5bc1B07da9702c87AB8002aaB401a",
+  "recipient": "0x7A7609ee62B40106bAd21048CD4aD74730deaA51",
+  "paidIn": "USDC",
+  "tab": "1.2",
+  "price": "0.21",
+  "requests": 5,
+  "requestMs": [
+    8028,
+    10,
+    9,
+    14,
+    11
+  ],
+  "earned": "1.05",
+  "refunded": "0.15",
+  "marketRate": 1451.555578,
+  "paidOutNaira": "1525.518709",
+  "exchanges": [
+    {
+      "venue": "uniswap-v3",
+      "usdc": "1.05",
+      "usdt": "1.050731",
+      "attempts": 1
+    }
+  ],
+  "payouts": [
+    {
+      "venue": "textile",
+      "usdt": "1.050731",
+      "cngn": "1525.518709",
+      "attempts": 1
+    }
+  ],
+  "holds": [],
+  "warnings": [],
+  "transactions": [
+    {
+      "step": "0.39606941 CELO for gas to 0xe28280",
+      "hash": "0x0faf6cc6ba6a3e5cd89223c5be40e347aa588776d984373dfee9faa506f3525f"
+    },
+    {
+      "step": "1.05 USDC to 0xc5e1C2",
+      "hash": "0xfbecea94a3b7fe4e4b4e84668cdb2b0edbd2384e4d5a6f124a3c174127f026e9"
+    },
+    {
+      "step": "open tab (wallet deposit)",
+      "hash": "0x2786d9ec8894198ca6ef5fd1e94d6a58f47b2f6b966032bef39b83f266f5f9b8"
+    },
+    {
+      "step": "claim 1 voucher(s)",
+      "hash": "0x9b4829bcb817a413a3a40dfbf83066acb824b7f9f2b17a223fcc6c76222d75c8"
+    },
+    {
+      "step": "collect into the payout account",
+      "hash": "0x50642e56994a698bc6cecbcc41dbbcf2961df017fa0ea264543e26f2894a1042"
+    },
+    {
+      "step": "exchange 1.05 USDC for 1.050731 USDT on uniswap-v3",
+      "hash": "0xbbb2552e1d3b75213eb1792b7d655b611598c8c95e8102d4598ec407458876af"
+    },
+    {
+      "step": "pay out 1.050731 USDT as ₦1525.518709 on textile",
+      "hash": "0xdf591cbfbe75d2669d59f7619a414930eff6f6bb405baa88507be4093fdc8a43"
+    },
+    {
+      "step": "refund the buyer",
+      "hash": "0x44e9aacfbfa93323e6dc34975d5700babdc01141933f6418cf22d6dce4c3c500"
+    }
+  ]
+}

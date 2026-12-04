@@ -42,6 +42,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm --filter @confam/sdk run typecheck
+      - run: pnpm --filter @confam/demo run typecheck
       - run: pnpm sdk:test
 
   web:

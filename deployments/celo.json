@@ -1,0 +1,20 @@
+{
+  "chainId": 42220,
+  "network": "Celo mainnet",
+  "deployedAtBlock": 84521562,
+  "deployer": "0x7A7609ee62B40106bAd21048CD4aD74730deaA51",
+  "venueRegistry": "0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7",
+  "payoutAccountFactory": "0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A",
+  "payoutAccountImplementation": "0x93A620D9B51296c11844813dec30231e6B8272C9",
+  "inboxImplementation": "0x5420815079A260869654BDE26F30139176Be4904",
+  "walletDepositCollector": "0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669",
+  "settlement": "0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003",
+  "transactions": {
+    "venueRegistry": "0xe20a66758994d16ca94fb98748ad6eb7f644247f1ac1fb65183ea8b8d81ce5f5",
+    "payoutAccountFactory": "0x345142b6221418e8dcac683d9c2c022e25d9b39588232b662c01336b759b9bf2",
+    "walletDepositCollector": "0x7805a05b07f230fa29c83b31023084cccb7d092dbe17accbaf88abc83f972ecc",
+    "allowTextileReactor": "0xa95add97ae660ea66864ae5539549f9b268d2d828d87d24df6b11b55ab67dda4",
+    "allowTextileVaultExecutor": "0x87b0f32069ddc02e2589d713754247a1e2e58822c06a054cbd6d5e631f58d0c6",
+    "allowUniswapRouter": "0x62b6df1fb40ea5705856ffba0bccb70958c0d105e99d48eebf8b8b7d9fb4a7b9"
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "kind": "tab",
+  "at": "2026-12-04T22:13:23.040Z",
+  "note": "The first tab on mainnet. The claim was mined, then the public RPC answered the agent's next read from a node that had not seen it yet, so the agent found nothing to collect and stopped. The earnings stayed claimed in the settlement contract. The agent collected, exchanged and paid them out on its next two ticks, after the kit gained a transport that reads its own writes and a retry for firm quotes. See packages/sdk/src/read-your-writes.ts.",
+  "builderCode": "celo_d9ac5d1d31a2",
+  "agentWallet": "0xe28280d584edc4236bC629a28F51BFF66f220e0F",
+  "chainId": 42220,
+  "buyer": "0xc5e1C23387ae9E2c007cf137148D796bB1422Ed6",
+  "payoutAccount": "0xf80D4Ce5fD6Cd8307706E9CE3758119F72372fa6",
+  "inbox": "0xd34329280fD5bc1B07da9702c87AB8002aaB401a",
+  "recipient": "0x7A7609ee62B40106bAd21048CD4aD74730deaA51",
+  "paidIn": "USDC",
+  "tab": "1.2",
+  "price": "0.21",
+  "requests": 5,
+  "requestMs": [
+    7101,
+    9,
+    10,
+    8,
+    10
+  ],
+  "earned": "1.05",
+  "refunded": "0.15",
+  "marketRate": 1452.54,
+  "paidOutNaira": "1525.2915",
+  "exchanges": [
+    {
+      "venue": "uniswap-v3",
+      "usdc": "1.05",
+      "usdt": "1.050737",
+      "attempts": 1
+    }
+  ],
+  "payouts": [
+    {
+      "venue": "textile",
+      "usdt": "1.050737",
+      "cngn": "1525.2915",
+      "attempts": 1
+    }
+  ],
+  "holds": [],
+  "warnings": [],
+  "transactions": [
+    {
+      "step": "0.3 CELO for gas to 0xe28280",
+      "hash": "0xd53a93f2aa75d7223a77e30947664bc72a43b25f48f16a6dfeadeee499ae872c"
+    },
+    {
+      "step": "0.1 CELO for gas to 0xc5e1C2",
+      "hash": "0x4e9907f393d1ce1f7dcfd08c9f8eec1d774e0397c7a53614069979e403552c86"
+    },
+    {
+      "step": "1.2 USDC to 0xc5e1C2",
+      "hash": "0x4f5fc09240112dcd14e453ce67872e724151dedfff012e10081bcd0e7011b0e1"
+    },
+    {
+      "step": "create payout account and inbox",
+      "hash": "0xb07b756dc05405ddf294cb318b0c6fb0a0512f585b4ed261db8e037df2be3b67"
+    },
+    {
+      "step": "open tab (wallet deposit)",
+      "hash": "0x994e3113d58fad1af73afbe0499103922ba8573c2e64ac8b367778ecbfa573f0"
+    },
+    {
+      "step": "claim 1 voucher(s)",
+      "hash": "0xdc1722c8730de11278a5cba4169ff70c988e2ddbe297447fbea8b3829340b8ff"
+    },
+    {
+      "step": "refund the buyer",
+      "hash": "0x5ca275eebc005ac2a8ae7b94482e2613b1c6b2d5022f8a7fe9c49f7236dcde66"
+    },
+    {
+      "step": "collect into the payout account (second tick)",
+      "hash": "0x2fb39447771b86778cc449786bdcd4846561c65688a87eb1b12325e514aae39b"
+    },
+    {
+      "step": "exchange 1.05 USDC for 1.050737 USDT on uniswap-v3 (second tick)",
+      "hash": "0x00e69d798e705e188ee9349bbd9598fdf908cd208e9bf09294e869b8b4e964af"
+    },
+    {
+      "step": "pay out 1.050737 USDT as ₦1525.2915 on textile (third tick)",
+      "hash": "0x51d2a0509884cbac5bcc90940b2e16d1d79d847937eaeca9ccff683ec3abb8a2"
+    }
+  ]
+}

@@ -27,6 +27,12 @@ export interface SettlementAgentOptions {
   venues: Venue[];
   /** ERC-8021 attribution suffix appended to the transactions the agent sends. */
   dataSuffix?: Hex;
+  /**
+   * How hard to try a quote the venue's contract refuses. A desk's order can be refused in the instant
+   * after it is issued and accepted a moment later, and the desk holds the seller's balance against that
+   * quote meanwhile, so the agent sends the same quote again. Defaults to 4 attempts, 2.5 seconds apart.
+   */
+  retry?: { attempts?: number; delayMs?: number };
   now?: () => Date;
 }
 
@@ -40,6 +46,8 @@ export interface Conversion {
   received: bigint;
   /** Achieved rate in `tokenOut` base units per `tokenIn` base unit, scaled by 1e18. */
   rateWad: bigint;
+  /** How many times the swap was sent before the venue accepted it. Usually 1. */
+  attempts: number;
 }
 
 export interface TickReport {
@@ -54,10 +62,16 @@ export interface TickReport {
   /** Conversions into the seller's currency, sent to the seller's recipient. */
   payouts: Conversion[];
   /** Balances the agent left alone this tick, and why. */
-  holds: { token: Address; balance: bigint; reason: HoldReason | "no_route" }[];
+  holds: { token: Address; balance: bigint; reason: AgentHoldReason }[];
   /** Problems that did not stop the tick, for example a venue that failed to quote. */
   warnings: string[];
 }
+
+/**
+ * Why a balance stayed where it was. `no_route` means the seller has not allowed the conversion.
+ * `venue_rejected` means a venue quoted and its contract then refused the swap; nothing was spent.
+ */
+export type AgentHoldReason = HoldReason | "no_route" | "venue_rejected";
 
 type Step = "exchange" | "payout";
 
@@ -226,7 +240,7 @@ export class SettlementAgent {
     });
   }
 
-  private async hold(report: TickReport, token: Address, reason: HoldReason | "no_route"): Promise<void> {
+  private async hold(report: TickReport, token: Address, reason: AgentHoldReason): Promise<void> {
     const balance = await this.balance(token);
     if (balance > 0n) report.holds.push({ token, balance, reason });
   }
@@ -247,7 +261,11 @@ export class SettlementAgent {
       return undefined;
     }
 
-    let reason: HoldReason = venues.length === 0 ? "no_quote" : "below_minimum";
+    const operator = operatorWallet.account;
+    if (!operator) throw new Error("The operator wallet needs an account to send conversions");
+    const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+    let reason: AgentHoldReason = venues.length === 0 ? "no_quote" : "below_minimum";
     for (const venue of venues) {
       if (balance < venue.minimumIn) continue;
 
@@ -255,7 +273,7 @@ export class SettlementAgent {
       try {
         quote = await venue.quote({ tokenIn, tokenOut, amountIn: balance, taker: payoutAccount });
       } catch (error) {
-        report.warnings.push(`${venue.name}: ${error instanceof Error ? error.message : String(error)}`);
+        report.warnings.push(`${venue.name}: ${describe(error)}`);
       }
 
       const plan = planPayout({
@@ -270,19 +288,33 @@ export class SettlementAgent {
         continue;
       }
 
-      const operator = operatorWallet.account;
-      if (!operator) throw new Error("The operator wallet needs an account to send conversions");
-      const transaction = await operatorWallet.writeContract({
-        account: operator,
-        chain: operatorWallet.chain,
-        address: payoutAccount,
-        abi: payoutAccountAbi,
-        functionName: step,
-        args: [tokenIn, plan.amountIn, plan.minOut, plan.call],
-        dataSuffix,
-      });
+      // Sending can fail before anything is mined: the wallet simulates the swap first, so a refusal
+      // by the venue's contract costs nothing. Only that stage is tried again.
+      const sent = await this.sendWhileQuoteIsGood(quote?.expiresAt, () =>
+        operatorWallet.writeContract({
+          account: operator,
+          chain: operatorWallet.chain,
+          address: payoutAccount,
+          abi: payoutAccountAbi,
+          functionName: step,
+          args: [tokenIn, plan.amountIn, plan.minOut, plan.call],
+          dataSuffix,
+        }),
+      );
+      if ("error" in sent) {
+        report.warnings.push(`${venue.name}: ${describe(sent.error)}`);
+        reason = "venue_rejected";
+        continue;
+      }
+
+      const transaction = sent.hash;
       const receipt = await publicClient.waitForTransactionReceipt({ hash: transaction });
-      if (receipt.status !== "success") throw new Error(`The ${step} transaction ${transaction} reverted`);
+      if (receipt.status !== "success") {
+        // A swap that reverts onchain moves nothing, but it did cost gas. Leave the balance for the next tick.
+        report.warnings.push(`${venue.name}: the ${step} transaction ${transaction} reverted`);
+        reason = "venue_rejected";
+        break;
+      }
 
       // The contract reports exactly what it sold and what it bought.
       const [event] = parseEventLogs({
@@ -300,10 +332,32 @@ export class SettlementAgent {
         spent,
         received,
         rateWad: rateWad(spent, received),
+        attempts: sent.attempts,
       };
     }
 
     report.holds.push({ token: tokenIn, balance, reason });
     return undefined;
+  }
+
+  /** Sends a conversion, and sends it again after a pause while it is refused and its quote still stands. */
+  private async sendWhileQuoteIsGood(
+    expiresAt: Date | undefined,
+    send: () => Promise<Hash>,
+  ): Promise<{ hash: Hash; attempts: number } | { error: unknown }> {
+    const { attempts = 4, delayMs = 2_500 } = this.options.retry ?? {};
+    let error: unknown;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      if (attempt > 1) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (expiresAt && expiresAt <= this.now()) break;
+      }
+      try {
+        return { hash: await send(), attempts: attempt };
+      } catch (failure) {
+        error = failure;
+      }
+    }
+    return { error };
   }
 }

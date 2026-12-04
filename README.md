@@ -4,7 +4,7 @@
 
 Confam is a settlement layer on [Celo](https://celo.org) for AI agents and the people they work for. It builds on x402's official `batch-settlement` payment scheme and adds what that scheme leaves open: payout in a local stablecoin, deposits a wallet's own spending rules can enforce, and an escrow for work that happens in the physical world.
 
-> Status: built for the Celo **Agents Open for Business** hackathon. Contracts, kit and web app are in place and tested against Celo mainnet state; the mainnet deployment is next. See [What is built](#what-is-built).
+> Status: built for the Celo **Agents Open for Business** hackathon and **live on Celo mainnet** since 4 December 2026. An agent has paid a seller per request in USDC and the seller has been paid in naira through Textile, with every transaction tagged. See [Live on Celo mainnet](#live-on-celo-mainnet).
 
 ## The problem
 
@@ -53,12 +53,45 @@ Confam does not fork it. Buyer funds sit in the reference contract, and any stan
 
 The design, including what has and has not been verified on mainnet, is in [docs/design.md](docs/design.md).
 
+## Live on Celo mainnet
+
+Deployed on 4 December 2026 at block 84,521,562. Addresses and deployment transactions are in [`deployments/celo.json`](deployments/celo.json).
+
+| Contract | Address |
+|---|---|
+| `VenueRegistry` | [`0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7`](https://celoscan.io/address/0x892fAa7FF8bC90F286aF1e9e12a43cCF693f02e7) |
+| `PayoutAccountFactory` | [`0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A`](https://celoscan.io/address/0xbd8dF91A2F3EbbeB068aD7b5120B3B599aab459A) |
+| `PayoutAccount` (implementation) | [`0x93A620D9B51296c11844813dec30231e6B8272C9`](https://celoscan.io/address/0x93A620D9B51296c11844813dec30231e6B8272C9) |
+| `Inbox` (implementation) | [`0x5420815079A260869654BDE26F30139176Be4904`](https://celoscan.io/address/0x5420815079A260869654BDE26F30139176Be4904) |
+| `WalletDepositCollector` | [`0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669`](https://celoscan.io/address/0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669) |
+| `x402BatchSettlement` (x402's own, not ours) | [`0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003`](https://celoscan.io/address/0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003) |
+
+The settlement agent's wallet is [`0xe28280d584edc4236bC629a28F51BFF66f220e0F`](https://celoscan.io/address/0xe28280d584edc4236bC629a28F51BFF66f220e0F). Every transaction it sends carries the builder code `celo_d9ac5d1d31a2` as an ERC-8021 suffix.
+
+**A real tab, start to finish.** [`apps/demo`](apps/demo) runs a paid API, a buyer agent and the seller's settlement agent against mainnet. The second run, in one pass:
+
+| Step | What happened | Transaction |
+|---|---|---|
+| Open | The buyer's wallet deposits 1.20 USDC into x402's channel contract | [`0x2786d9ec…f9b8`](https://celoscan.io/tx/0x2786d9ec8894198ca6ef5fd1e94d6a58f47b2f6b966032bef39b83f266f5f9b8) |
+| Pay | Five requests at 0.21 USDC, each a signed voucher. About 10 ms each after the first | none |
+| Claim | The agent claims the 1.05 USDC the vouchers prove | [`0x9b4829bc…75c8`](https://celoscan.io/tx/0x9b4829bcb817a413a3a40dfbf83066acb824b7f9f2b17a223fcc6c76222d75c8) |
+| Collect | Settled into the seller's inbox and moved to the payout account, in one transaction | [`0x50642e56…1042`](https://celoscan.io/tx/0x50642e56994a698bc6cecbcc41dbbcf2961df017fa0ea264543e26f2894a1042) |
+| Exchange | 1.05 USDC becomes 1.050731 USD₮ in Uniswap's pool | [`0xbbb2552e…76af`](https://celoscan.io/tx/0xbbb2552e1d3b75213eb1792b7d655b611598c8c95e8102d4598ec407458876af) |
+| Pay out | 1.050731 USD₮ becomes **₦1,525.52** on Textile, sent to the seller's wallet | [`0xdf591cbf…8a43`](https://celoscan.io/tx/0xdf591cbfbe75d2669d59f7619a414930eff6f6bb405baa88507be4093fdc8a43) |
+| Refund | The buyer closes the tab and gets the unspent 0.15 USDC back | [`0x44e9aacf…c500`](https://celoscan.io/tx/0x44e9aacfbfa93323e6dc34975d5700babdc01141933f6418cf22d6dce4c3c500) |
+
+Each run writes a record with every transaction hash to [`deployments/runs`](deployments/runs).
+
+**What the first run taught us.** The first tab's claim was mined, and the agent's very next read said there was nothing to collect. The public RPC spreads requests over several nodes, and at the same instant they disagreed by up to four blocks: the read had been answered, correctly, by a node still in the past. The money was safe in the settlement contract and was paid out on a later tick ([`0x51d2a050…b8a2`](https://celoscan.io/tx/0x51d2a0509884cbac5bcc90940b2e16d1d79d847937eaeca9ccff683ec3abb8a2), ₦1,525.29). The kit now ships [`readYourWritesHttp`](packages/sdk/src/read-your-writes.ts), a transport that sends each state read in one batch with `eth_blockNumber` and asks again until the answering node has reached the client's own last transaction. The agent also sends a firm quote again if the venue refuses it at first, and holds the balance instead of stopping if it is refused for good.
+
 ## Repository layout
 
 ```
 contracts/        Solidity (Foundry). Sources, tests, deploy script.
 packages/sdk/     TypeScript kit: buyer, seller, settlement agent, facilitator, venues.
+apps/demo/        Runs a real tab end to end with your own keys, on mainnet or a fork.
 apps/web/         Web app (Next.js): landing page and a live tab you can run.
+deployments/      Mainnet addresses, the demo seller's configuration, and a record of every run.
 docs/             Design and implementation plans.
 ```
 
@@ -85,9 +118,13 @@ await buyer.closeTab("https://seller.example/rate"); // refund what was not spen
 A seller prices a route in USD₮ and is paid in cNGN. The settlement agent does the back-office work.
 
 ```ts
-import { celoPaymentTokens, createSeller, SettlementAgent, TextileClient, textileVenue, uniswapV3Venue } from "@confam/sdk";
+import {
+  celoPaymentTokens, celoPayoutTokens, createSeller, onlyPairs, SettlementAgent,
+  TextileClient, textileVenue, uniswapV3Venue,
+} from "@confam/sdk";
 
 const { USDT, USDC } = celoPaymentTokens;
+const naira = celoPayoutTokens.cNGN;
 const seller = await createSeller({ inbox, operator, facilitator, publicClient, tokens: [USDT, USDC] });
 // register routes with seller.resourceServer; list seller.accept(1_000n, USDT) and seller.accept(1_000n, USDC)
 // in a route's accepts to let the buyer choose what to pay in
@@ -95,12 +132,17 @@ const seller = await createSeller({ inbox, operator, facilitator, publicClient, 
 const agent = new SettlementAgent({
   channelManagers: seller.channelManagers,
   payoutAccount, publicClient, operatorWallet,
-  // Textile for the local currency, a Uniswap pool to turn USDC into USD₮ first
-  venues: [textileVenue({ client: new TextileClient({ apiKey }) }), uniswapV3Venue(pool)],
+  // Say where each leg may trade: Textile for the naira, a Uniswap pool only to turn USDC into USD₮.
+  venues: [
+    onlyPairs(textileVenue({ client: new TextileClient({ apiKey }) }), [{ tokenIn: USDT.address, tokenOut: naira.address }]),
+    onlyPairs(uniswapV3Venue(pool), [{ tokenIn: USDC.address, tokenOut: USDT.address }]),
+  ],
   dataSuffix,
 });
-const report = await agent.tick(); // claim, settle, swap USDC to USD₮ if needed, pay out above the seller's floor
+const report = await agent.tick(); // claim, collect, swap USDC to USD₮ if needed, pay out above the seller's floor
 ```
+
+On a public RPC, build every client on one shared `readYourWritesHttp(rpcUrl)` transport. Public endpoints answer from several nodes that are not all at the same block, and without it a read can come from before a transaction the agent has just sent.
 
 ## Quick start
 
@@ -118,7 +160,16 @@ Run the web app locally:
 pnpm --filter @confam/web dev   # http://localhost:3210
 ```
 
-It needs no keys. The naira rate comes from Textile's public preview endpoint, and the vouchers the demo tab signs use the same EIP-712 domain and type the settlement contract verifies. Its onchain steps are simulated and labelled as such until the mainnet deployment.
+It needs no keys. The naira rate comes from Textile's public preview endpoint, and the vouchers the demo tab signs use the same EIP-712 domain and type the settlement contract verifies. Its onchain steps are simulated in the browser and labelled as such.
+
+Run a real tab with your own keys. Copy `.env.example` to `.env`, fund the deployer wallet with a few CELO and about 1.50 USDC, and rehearse on a fork before spending anything:
+
+```sh
+anvil --fork-url https://forno.celo.org --port 8599
+CELO_RPC_URL=http://127.0.0.1:8599 POOL_PAYOUT=1 pnpm --filter @confam/demo tab   # rehearsal
+pnpm --filter @confam/demo tab      # mainnet: a 1.20 USDC tab, 1.05 of it spent, paid out in naira
+pnpm --filter @confam/demo settle   # run the settlement agent again, for example after a held payout
+```
 
 Tests against live Celo mainnet state are opt-in:
 
@@ -137,22 +188,23 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 - [x] Settlement contracts: `WalletDepositCollector`, `PayoutAccount`, `PayoutAccountFactory`, `VenueRegistry`, `VenueSwap`
 - [x] 68 offline contract tests, including the full tab lifecycle against the unmodified x402 reference contract
 - [x] 6 Celo mainnet fork tests against the deployed reference contract, real USD₮ and real cNGN
-- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 41 offline tests
+- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 59 offline tests
 - [x] Pay in USD₮, USDC or USA₮; be paid in cNGN, IDRX, wARS or wBRL, with a rate floor per conversion
 - [x] A `batch-settlement` facilitator for Celo, usable in process or over HTTP
 - [x] End-to-end test of the whole product on a fork of Celo mainnet
 - [x] Web app: live naira rate from Textile, an interactive tab with real voucher signatures, 16 tests
+- [x] Mainnet deployment, and two real tabs paid in USDC and paid out in naira through Textile, every transaction tagged
+- [x] A transport that reads its own writes on a load-balanced public RPC
 - [ ] `ConfamJobs` escrow
-- [ ] Mainnet deployment and tagged transactions
 
 ## Tokens
 
 | | Tokens | Notes |
 |---|---|---|
 | Buyers pay in | USD₮, USDC, USA₮ | USD₮ is the bridge: the token Textile trades against local currencies. Others are swapped into it first. |
-| Sellers are paid in | cNGN, IDRX, wARS, wBRL | Whatever Textile has depth for against USD₮. On 4 December 2026 that was about $32,000 for cNGN, $230,000 for IDRX, $11,000 for wARS and $13 for wBRL. |
+| Sellers are paid in | cNGN, IDRX, wARS, wBRL | Whatever Textile has depth for against USD₮. Depth moves a lot: on the morning of 4 December 2026 it was about $32,000 for cNGN, $230,000 for IDRX, $11,000 for wARS and $13 for wBRL, and that evening about $4 for cNGN. A payout larger than the depth waits for the next tick. |
 
-A seller sets one rate floor per conversion they allow, and nothing else can run. USD₮ to cNGN and USDC to USD₮ to cNGN are exercised end to end on a fork of mainnet; the other currencies are supported by configuration and have not been run end to end.
+A seller sets one rate floor per conversion they allow, and nothing else can run. USDC to USD₮ to cNGN has run on mainnet, and USD₮ to cNGN on a fork of it; the other currencies are supported by configuration and have not been run end to end.
 
 ## Evidence
 
@@ -173,7 +225,9 @@ A seller sets one rate floor per conversion they allow, and nothing else can run
 
 **Independently reviewed, twice.** A separate reviewer read the contracts against the live Textile source before deployment, and again after multi-token support was added. The first review found that a rate floor of zero let a stolen server key sell a seller's balance for nothing; a conversion with no floor now cannot run at all. The second led to the `Inbox`: a swap is judged by the swapping contract's balance changes, and anyone can make a seller's claimed earnings arrive at any moment, so earnings landing in the same contract could be passed off as a swap's proceeds. [`Inbox.t.sol`](contracts/test/Inbox.t.sol) runs that attack against the unmodified x402 contract: it succeeds on a contract that receives and swaps at one address, and fails on a Confam payout account.
 
-Not yet verified on mainnet: Textile's API issuing a firm quote that names our own account as taker. The list is kept in [docs/design.md](docs/design.md#unverified).
+**Textile quotes a contract as taker, on mainnet.** This was the one thing a fork could not show. With a self-serve API key, Textile issued firm quotes naming a Confam `PayoutAccount` as the taker, and the account filled them: [`0x51d2a050…b8a2`](https://celoscan.io/tx/0x51d2a0509884cbac5bcc90940b2e16d1d79d847937eaeca9ccff683ec3abb8a2) and [`0xdf591cbf…8a43`](https://celoscan.io/tx/0xdf591cbfbe75d2669d59f7619a414930eff6f6bb405baa88507be4093fdc8a43). Each quote was split across two makers, one of them a vault, and filled in a single call.
+
+What is still unverified is listed in [docs/design.md](docs/design.md#unverified).
 
 ## Built during the hackathon
 

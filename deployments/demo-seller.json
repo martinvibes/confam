@@ -1,0 +1,24 @@
+{
+  "salt": "0x636f6e66616d2d64656d6f2d73656c6c65720000000000000000000000000000",
+  "config": {
+    "owner": "0x7A7609ee62B40106bAd21048CD4aD74730deaA51",
+    "operator": "0xe28280d584edc4236bC629a28F51BFF66f220e0F",
+    "recipient": "0x7A7609ee62B40106bAd21048CD4aD74730deaA51",
+    "payoutToken": "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f",
+    "bridgeToken": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    "routes": [
+      {
+        "tokenIn": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+        "tokenOut": "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f",
+        "minRateWad": "1430000000000000000000"
+      },
+      {
+        "tokenIn": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+        "tokenOut": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+        "minRateWad": "995000000000000000"
+      }
+    ]
+  },
+  "account": "0xf80D4Ce5fD6Cd8307706E9CE3758119F72372fa6",
+  "inbox": "0xd34329280fD5bc1B07da9702c87AB8002aaB401a"
+}
