@@ -11,27 +11,34 @@ import {VenueSwap} from "./libraries/VenueSwap.sol";
 
 /// @title PayoutAccount
 /// @notice A seller's receiving account for x402 batch-settlement earnings. It converts what it receives into
-///         a local stablecoin and forwards it to the seller.
+///         the seller's currency and forwards it to the seller.
 ///
 /// @dev Deployed as a minimal-proxy clone per seller by `PayoutAccountFactory` and named as the `receiver` of
 ///      the seller's payment channels. `x402BatchSettlement.settle` sweeps a receiver's claimed funds in one
 ///      transfer, so a receiver address must belong to exactly one seller.
 ///
+///      Buyers may pay in more than one token, and an FX venue may only trade one of them against the seller's
+///      currency. On Celo, Textile FX quotes cNGN against USD₮ but not against USDC. So a conversion can take
+///      two steps: `exchange` swaps a token into the account's bridge token and keeps it, and `payout` swaps
+///      into the payout token and sends it to the recipient.
+///
 ///      Invariant: tokens leave this account only
 ///        (a) to `recipient`, or
-///        (b) to an allowlisted venue inside a swap that returns at least `minRateWad` per unit spent.
+///        (b) to an allowlisted venue, inside a swap along a route the owner approved, at or above that
+///            route's rate floor. The proceeds go to `recipient` (`payout`) or stay here (`exchange`).
 ///      The operator chooses when to convert, through which allowed venue, and with which order, but never
-///      where the proceeds end up.
+///      which routes exist or where the proceeds end up.
 ///
-///      The rate floor is the security boundary for the operator key, and it must be greater than zero.
-///      Swap calldata is supplied by the operator, so a stolen operator key could route an order of its own
-///      making through an allowed venue. The worst it can do is convert at exactly the floor: the loss is
-///      the gap between the market rate and the floor, on the balance held at that moment. Owners should
-///      keep the floor close to the market rate and sweep the account often.
+///      A route's rate floor is the security boundary for the operator key. Swap calldata is supplied by the
+///      operator, so a stolen operator key could route an order of its own making through an allowed venue.
+///      The worst it can do on one swap is convert at exactly the floor. `exchange` only ever runs into the
+///      bridge token and never out of it, so funds cannot be cycled back and forth to repeat that loss. The
+///      total exposure is the gap between market and floor on at most two swaps of the balance held. Owners
+///      should keep floors close to the market rate and sweep the account often.
 ///
-///      The account holds the seller's input token between settlement and payout. An RFQ venue such as
-///      Textile FX only issues a firm quote to a taker that already holds the sell token, so that order of
-///      events is required, not incidental.
+///      The account holds the seller's tokens between settlement and payout. An RFQ venue such as Textile FX
+///      only issues a firm quote to a taker that already holds the sell token, so that order of events is
+///      required, not incidental.
 ///
 ///      This contract deliberately does not implement ERC-1271. USD₮ on Celo accepts contract signatures for
 ///      `permit` and `transferWithAuthorization`, so a signature-validation hook here would hand the signing
@@ -39,20 +46,32 @@ import {VenueSwap} from "./libraries/VenueSwap.sol";
 contract PayoutAccount is Initializable, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
 
+    /// @notice A conversion the owner allows, with the lowest rate they accept for it.
+    /// @param tokenIn The token sold.
+    /// @param tokenOut The token bought.
+    /// @param minRateWad The lowest acceptable rate, in `tokenOut` base units per `tokenIn` base unit, scaled
+    ///        by 1e18. It is expressed in base units, so it accounts for the two tokens' decimals. Zero
+    ///        means the route is not allowed.
+    struct Route {
+        IERC20 tokenIn;
+        IERC20 tokenOut;
+        uint256 minRateWad;
+    }
+
     /// @notice Initial configuration of an account. The factory derives the account address from it.
     /// @param owner Controls the configuration. Usually the seller's main wallet.
-    /// @param operator May trigger payouts. Usually the seller's server key. Zero means owner only.
+    /// @param operator May trigger conversions. Usually the seller's server key. Zero means owner only.
     /// @param recipient Where every payout is sent.
     /// @param payoutToken The token the seller wants to be paid in.
-    /// @param minRateWad The lowest acceptable rate, in payout-token base units per input-token base unit,
-    ///        scaled by 1e18. Must be greater than zero. It is expressed in base units, so it has to be set
-    ///        for the decimals of the tokens in use (USD₮ and cNGN on Celo both use 6).
+    /// @param bridgeToken The token other inputs may be exchanged into before payout. Zero disables `exchange`.
+    /// @param routes The conversions allowed from the start.
     struct Config {
         address owner;
         address operator;
         address recipient;
         IERC20 payoutToken;
-        uint256 minRateWad;
+        IERC20 bridgeToken;
+        Route[] routes;
     }
 
     uint256 private constant WAD = 1e18;
@@ -62,21 +81,33 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
 
     /// @notice Controls the configuration.
     address public owner;
-    /// @notice May trigger payouts alongside the owner.
+    /// @notice The account that may accept ownership, if a transfer is in progress.
+    address public pendingOwner;
+    /// @notice May trigger conversions alongside the owner.
     address public operator;
     /// @notice Where every payout is sent.
     address public recipient;
     /// @notice The token payouts are converted into.
     IERC20 public payoutToken;
-    /// @notice The lowest acceptable conversion rate, scaled by 1e18.
-    uint256 public minRateWad;
+    /// @notice The token other inputs may be exchanged into before payout. Zero when exchange is disabled.
+    IERC20 public bridgeToken;
+    /// @notice The rate floor of each allowed route, scaled by 1e18. Zero means the route is not allowed.
+    mapping(IERC20 tokenIn => mapping(IERC20 tokenOut => uint256)) public minRateWad;
 
     /// @notice Emitted when input was converted and the proceeds were sent to the recipient.
     event PaidOut(
         address indexed tokenIn, uint256 spent, address indexed payoutToken, uint256 received, address indexed recipient
     );
+    /// @notice Emitted when input was converted into the bridge token and kept in the account.
+    event Exchanged(address indexed tokenIn, uint256 spent, address indexed tokenOut, uint256 received);
     /// @notice Emitted when a token was sent to the recipient without conversion.
     event Forwarded(address indexed token, uint256 amount, address indexed recipient);
+    /// @notice Emitted when a route's floor is set, including at initialization. Zero removes the route.
+    event RouteSet(address indexed tokenIn, address indexed tokenOut, uint256 minRateWad);
+    /// @notice Emitted when the bridge token changes, including at initialization.
+    event BridgeTokenSet(address indexed bridgeToken);
+    /// @notice Emitted when an ownership transfer is proposed.
+    event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
     /// @notice Emitted when ownership changes, including at initialization.
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     /// @notice Emitted when the operator changes, including at initialization.
@@ -85,18 +116,20 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
     event RecipientSet(address indexed recipient);
     /// @notice Emitted when the payout token changes, including at initialization.
     event PayoutTokenSet(address indexed payoutToken);
-    /// @notice Emitted when the rate floor changes, including at initialization.
-    event MinRateSet(uint256 minRateWad);
 
     /// @notice The caller is not the owner.
     error NotOwner();
+    /// @notice The caller is not the account proposed as the new owner.
+    error NotPendingOwner();
     /// @notice The caller is neither the operator nor the owner.
     error NotOperator();
     /// @notice A required address was zero.
     error ZeroAddress();
-    /// @notice The rate floor was zero. A zero floor would let the operator sell the balance for nothing.
-    error ZeroRateFloor();
-    /// @notice The swap returned less per unit spent than the owner's floor.
+    /// @notice The owner has not allowed converting `tokenIn` into `tokenOut`.
+    error RouteNotSet(address tokenIn, address tokenOut);
+    /// @notice `exchange` was called but the account has no bridge token.
+    error BridgeNotSet();
+    /// @notice The swap returned less per unit spent than the route's floor.
     error RateBelowFloor(uint256 received, uint256 spent, uint256 minRateWad);
 
     modifier onlyOwner() {
@@ -124,18 +157,21 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         if (config.owner == address(0)) revert ZeroAddress();
         _setRecipient(config.recipient);
         _setPayoutToken(config.payoutToken);
+        _setBridgeToken(config.bridgeToken);
+        for (uint256 i = 0; i < config.routes.length; ++i) {
+            _setRoute(config.routes[i].tokenIn, config.routes[i].tokenOut, config.routes[i].minRateWad);
+        }
 
         owner = config.owner;
         emit OwnershipTransferred(address(0), config.owner);
         operator = config.operator;
         emit OperatorSet(config.operator);
-        _setMinRateWad(config.minRateWad);
     }
 
     /// @notice Converts up to `amountIn` of `tokenIn` into the payout token and sends the proceeds to the recipient.
-    /// @param tokenIn The token to sell. Usually USD₮ swept in by `x402BatchSettlement.settle`.
+    /// @param tokenIn The token to sell. The owner must have allowed the route from it to the payout token.
     /// @param amountIn The most `tokenIn` the venue may take.
-    /// @param minOut The least payout token the caller accepts, on top of the owner's rate floor.
+    /// @param minOut The least payout token the caller accepts, on top of the route's rate floor.
     /// @param call The venue call, for example the `transactions.swap` of a Textile firm quote that names
     ///        this account as taker.
     /// @return spent The `tokenIn` that was sold.
@@ -149,11 +185,34 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         IERC20 tokenOut = payoutToken;
         address to = recipient;
 
-        (spent, received) = VenueSwap.swap(REGISTRY, tokenIn, tokenOut, amountIn, minOut, call);
-        if (received * WAD < spent * minRateWad) revert RateBelowFloor(received, spent, minRateWad);
+        (spent, received) = _swap(tokenIn, tokenOut, amountIn, minOut, call);
 
         tokenOut.safeTransfer(to, received);
         emit PaidOut(address(tokenIn), spent, address(tokenOut), received, to);
+    }
+
+    /// @notice Converts up to `amountIn` of `tokenIn` into the bridge token and keeps it in the account.
+    /// @dev For a token a buyer paid in that has no venue against the payout token. The output is always the
+    ///      bridge token, and `VenueSwap` rejects selling a token for itself, so the bridge token can never be
+    ///      the input: funds move towards the payout and cannot be cycled.
+    /// @param tokenIn The token to sell. The owner must have allowed the route from it to the bridge token.
+    /// @param amountIn The most `tokenIn` the venue may take.
+    /// @param minOut The least bridge token the caller accepts, on top of the route's rate floor.
+    /// @param call The venue call.
+    /// @return spent The `tokenIn` that was sold.
+    /// @return received The bridge token that arrived and stays in the account.
+    function exchange(
+        IERC20 tokenIn,
+        uint256 amountIn,
+        uint256 minOut,
+        VenueSwap.Call calldata call
+    ) external onlyOperator nonReentrant returns (uint256 spent, uint256 received) {
+        IERC20 tokenOut = bridgeToken;
+        if (address(tokenOut) == address(0)) revert BridgeNotSet();
+
+        (spent, received) = _swap(tokenIn, tokenOut, amountIn, minOut, call);
+
+        emit Exchanged(address(tokenIn), spent, address(tokenOut), received);
     }
 
     /// @notice Sends `amount` of `token` to the recipient without converting it.
@@ -162,6 +221,21 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         address to = recipient;
         token.safeTransfer(to, amount);
         emit Forwarded(address(token), amount, to);
+    }
+
+    /// @notice Allows a conversion and sets its rate floor, or removes it with a zero floor.
+    /// @param tokenIn The token sold.
+    /// @param tokenOut The token bought.
+    /// @param newMinRateWad See `Route.minRateWad`.
+    function setRoute(IERC20 tokenIn, IERC20 tokenOut, uint256 newMinRateWad) external onlyOwner {
+        _setRoute(tokenIn, tokenOut, newMinRateWad);
+    }
+
+    /// @notice Changes the token `exchange` converts into. Zero disables `exchange`.
+    function setBridgeToken(
+        IERC20 newBridgeToken
+    ) external onlyOwner {
+        _setBridgeToken(newBridgeToken);
     }
 
     /// @notice Changes the operator. Zero removes the operator and leaves the owner as the only caller.
@@ -179,35 +253,58 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         _setRecipient(newRecipient);
     }
 
-    /// @notice Changes the token payouts are converted into.
+    /// @notice Changes the token payouts are converted into. Routes are per token pair, so a route into the
+    ///         new token must be set before a payout can run.
     function setPayoutToken(
         IERC20 newPayoutToken
     ) external onlyOwner {
         _setPayoutToken(newPayoutToken);
     }
 
-    /// @notice Changes the rate floor. See `Config.minRateWad` for units. Must be greater than zero.
-    function setMinRateWad(
-        uint256 newMinRateWad
-    ) external onlyOwner {
-        _setMinRateWad(newMinRateWad);
-    }
-
-    /// @notice Hands the account to a new owner.
+    /// @notice Proposes a new owner. Nothing changes until that account calls `acceptOwnership`.
     function transferOwnership(
         address newOwner
     ) external onlyOwner {
-        if (newOwner == address(0)) revert ZeroAddress();
-        emit OwnershipTransferred(owner, newOwner);
-        owner = newOwner;
+        pendingOwner = newOwner;
+        emit OwnershipTransferStarted(owner, newOwner);
     }
 
-    function _setMinRateWad(
-        uint256 newMinRateWad
+    /// @notice Completes an ownership transfer. Callable only by the proposed owner.
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert NotPendingOwner();
+        emit OwnershipTransferred(owner, msg.sender);
+        owner = msg.sender;
+        pendingOwner = address(0);
+    }
+
+    /// @dev Swaps along an approved route and enforces its floor on the amounts that actually moved.
+    function _swap(
+        IERC20 tokenIn,
+        IERC20 tokenOut,
+        uint256 amountIn,
+        uint256 minOut,
+        VenueSwap.Call calldata call
+    ) private returns (uint256 spent, uint256 received) {
+        uint256 floor = minRateWad[tokenIn][tokenOut];
+        // Selling a token for itself is rejected by VenueSwap; report that first, since no such route can exist.
+        if (floor == 0 && address(tokenIn) != address(tokenOut)) {
+            revert RouteNotSet(address(tokenIn), address(tokenOut));
+        }
+
+        (spent, received) = VenueSwap.swap(REGISTRY, tokenIn, tokenOut, amountIn, minOut, call);
+        if (received * WAD < spent * floor) revert RateBelowFloor(received, spent, floor);
+    }
+
+    function _setRoute(IERC20 tokenIn, IERC20 tokenOut, uint256 newMinRateWad) private {
+        minRateWad[tokenIn][tokenOut] = newMinRateWad;
+        emit RouteSet(address(tokenIn), address(tokenOut), newMinRateWad);
+    }
+
+    function _setBridgeToken(
+        IERC20 newBridgeToken
     ) private {
-        if (newMinRateWad == 0) revert ZeroRateFloor();
-        minRateWad = newMinRateWad;
-        emit MinRateSet(newMinRateWad);
+        bridgeToken = newBridgeToken;
+        emit BridgeTokenSet(address(newBridgeToken));
     }
 
     function _setRecipient(

@@ -19,6 +19,7 @@ contract PayoutAccountTest is Test {
     PayoutAccount internal account;
     MockVenue internal venue;
     IERC20 internal usdt;
+    MockERC20 internal usdc;
     MockERC20 internal ngn;
 
     address internal registryOwner = makeAddr("registryOwner");
@@ -29,6 +30,8 @@ contract PayoutAccountTest is Test {
 
     uint256 internal constant RATE = 1447;
     uint256 internal constant FLOOR_WAD = 1400e18;
+    /// Dollar to dollar: accept no worse than 0.995.
+    uint256 internal constant PEG_FLOOR_WAD = 0.995e18;
 
     function setUp() public {
         registry = new VenueRegistry(registryOwner);
@@ -36,6 +39,7 @@ contract PayoutAccountTest is Test {
         venue = new MockVenue();
         MockTether tether = new MockTether();
         usdt = IERC20(address(tether));
+        usdc = new MockERC20("USD Coin", "USDC", 6);
         ngn = new MockERC20("Naira", "NGN", 6);
 
         vm.prank(registryOwner);
@@ -44,16 +48,22 @@ contract PayoutAccountTest is Test {
         account = PayoutAccount(factory.create(_config(), bytes32(0)));
 
         tether.mint(address(account), 10e6);
+        tether.mint(address(venue), 1_000_000e6);
+        usdc.mint(address(account), 10e6);
         ngn.mint(address(venue), 1_000_000_000e6);
     }
 
     function _config() internal view returns (PayoutAccount.Config memory) {
+        PayoutAccount.Route[] memory routes = new PayoutAccount.Route[](2);
+        routes[0] = PayoutAccount.Route({tokenIn: usdt, tokenOut: IERC20(address(ngn)), minRateWad: FLOOR_WAD});
+        routes[1] = PayoutAccount.Route({tokenIn: IERC20(address(usdc)), tokenOut: usdt, minRateWad: PEG_FLOOR_WAD});
         return PayoutAccount.Config({
             owner: seller,
             operator: operator,
             recipient: recipient,
             payoutToken: IERC20(address(ngn)),
-            minRateWad: FLOOR_WAD
+            bridgeToken: usdt,
+            routes: routes
         });
     }
 
@@ -72,7 +82,9 @@ contract PayoutAccountTest is Test {
         assertEq(account.operator(), operator);
         assertEq(account.recipient(), recipient);
         assertEq(address(account.payoutToken()), address(ngn));
-        assertEq(account.minRateWad(), FLOOR_WAD);
+        assertEq(address(account.bridgeToken()), address(usdt));
+        assertEq(account.minRateWad(usdt, IERC20(address(ngn))), FLOOR_WAD);
+        assertEq(account.minRateWad(IERC20(address(usdc)), usdt), PEG_FLOOR_WAD);
         assertEq(address(account.REGISTRY()), address(registry));
     }
 
@@ -104,13 +116,27 @@ contract PayoutAccountTest is Test {
         factory.create(config, bytes32(0));
     }
 
-    /// A zero floor would let the operator key sell the whole balance for nothing, so it is not a valid setting.
-    function test_initialize_revertsOnZeroRateFloor() public {
-        PayoutAccount.Config memory config = _config();
-        config.minRateWad = 0;
+    /// A route with no floor would let the operator key sell the balance for nothing, so it cannot be used.
+    function test_payout_revertsWhenNoRouteIsSet() public {
+        vm.prank(seller);
+        account.setRoute(usdt, IERC20(address(ngn)), 0);
 
-        vm.expectRevert(PayoutAccount.ZeroRateFloor.selector);
-        factory.create(config, bytes32(0));
+        vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RouteNotSet.selector, address(usdt), address(ngn)));
+        vm.prank(operator);
+        account.payout(usdt, 10e6, 0, _fill(10e6, 10e6 * RATE));
+    }
+
+    function test_payout_revertsForATokenTheOwnerNeverApproved() public {
+        VenueSwap.Call memory call = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (IERC20(address(usdc)), 10e6, IERC20(address(ngn)), 1))
+        });
+
+        // USDC has a route to the bridge token only. Selling it straight to naira was never approved.
+        vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RouteNotSet.selector, address(usdc), address(ngn)));
+        vm.prank(operator);
+        account.payout(IERC20(address(usdc)), 10e6, 0, call);
     }
 
     // -------------------------------------------------------------------- payout
@@ -220,7 +246,9 @@ contract PayoutAccountTest is Test {
         vm.expectRevert(PayoutAccount.NotOwner.selector);
         account.setPayoutToken(usdt);
         vm.expectRevert(PayoutAccount.NotOwner.selector);
-        account.setMinRateWad(0);
+        account.setRoute(usdt, IERC20(address(ngn)), 1);
+        vm.expectRevert(PayoutAccount.NotOwner.selector);
+        account.setBridgeToken(usdt);
         vm.expectRevert(PayoutAccount.NotOwner.selector);
         account.transferOwnership(stranger);
 
@@ -230,7 +258,6 @@ contract PayoutAccountTest is Test {
     function test_setters_updateAndEmit() public {
         address newOperator = makeAddr("newOperator");
         address newRecipient = makeAddr("newRecipient");
-        address newOwner = makeAddr("newOwner");
         vm.startPrank(seller);
 
         vm.expectEmit(true, false, false, false, address(account));
@@ -248,25 +275,133 @@ contract PayoutAccountTest is Test {
         account.setPayoutToken(usdt);
         assertEq(address(account.payoutToken()), address(usdt));
 
-        vm.expectEmit(false, false, false, true, address(account));
-        emit PayoutAccount.MinRateSet(1500e18);
-        account.setMinRateWad(1500e18);
-        assertEq(account.minRateWad(), 1500e18);
+        vm.expectEmit(true, true, false, true, address(account));
+        emit PayoutAccount.RouteSet(address(usdt), address(ngn), 1500e18);
+        account.setRoute(usdt, IERC20(address(ngn)), 1500e18);
+        assertEq(account.minRateWad(usdt, IERC20(address(ngn))), 1500e18);
 
-        vm.expectEmit(true, true, false, false, address(account));
-        emit PayoutAccount.OwnershipTransferred(seller, newOwner);
-        account.transferOwnership(newOwner);
-        assertEq(account.owner(), newOwner);
+        vm.expectEmit(true, false, false, false, address(account));
+        emit PayoutAccount.BridgeTokenSet(address(usdc));
+        account.setBridgeToken(IERC20(address(usdc)));
+        assertEq(address(account.bridgeToken()), address(usdc));
 
         vm.stopPrank();
     }
 
-    function test_setMinRateWad_revertsOnZero() public {
-        vm.expectRevert(PayoutAccount.ZeroRateFloor.selector);
-        vm.prank(seller);
-        account.setMinRateWad(0);
+    // ----------------------------------------------------------------- ownership
 
-        assertEq(account.minRateWad(), FLOOR_WAD);
+    /// Handing over an account takes two steps, so a mistyped address cannot take it.
+    function test_transferOwnership_takesEffectOnlyWhenAccepted() public {
+        address newOwner = makeAddr("newOwner");
+
+        vm.expectEmit(true, true, false, false, address(account));
+        emit PayoutAccount.OwnershipTransferStarted(seller, newOwner);
+        vm.prank(seller);
+        account.transferOwnership(newOwner);
+        assertEq(account.owner(), seller, "still the old owner until accepted");
+        assertEq(account.pendingOwner(), newOwner);
+
+        vm.expectRevert(PayoutAccount.NotPendingOwner.selector);
+        vm.prank(stranger);
+        account.acceptOwnership();
+
+        vm.expectEmit(true, true, false, false, address(account));
+        emit PayoutAccount.OwnershipTransferred(seller, newOwner);
+        vm.prank(newOwner);
+        account.acceptOwnership();
+        assertEq(account.owner(), newOwner);
+        assertEq(account.pendingOwner(), address(0));
+    }
+
+    // ------------------------------------------------------------------ exchange
+
+    function _toBridge(uint256 amountIn, uint256 amountOut) internal view returns (VenueSwap.Call memory) {
+        return VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (IERC20(address(usdc)), amountIn, usdt, amountOut))
+        });
+    }
+
+    /// A buyer paid in USDC. It is swapped to the bridge token and stays in the account, ready to pay out.
+    function test_exchange_swapsIntoTheBridgeTokenAndKeepsIt() public {
+        vm.expectEmit(true, true, false, true, address(account));
+        emit PayoutAccount.Exchanged(address(usdc), 10e6, address(usdt), 9.99e6);
+
+        vm.prank(operator);
+        (uint256 spent, uint256 received) = account.exchange(IERC20(address(usdc)), 10e6, 0, _toBridge(10e6, 9.99e6));
+
+        assertEq(spent, 10e6);
+        assertEq(received, 9.99e6);
+        assertEq(usdc.balanceOf(address(account)), 0);
+        assertEq(usdt.balanceOf(address(account)), 10e6 + 9.99e6, "proceeds stay in the account");
+        assertEq(usdt.balanceOf(recipient), 0);
+    }
+
+    function test_exchange_revertsBelowTheRouteFloor() public {
+        vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RateBelowFloor.selector, 9.9e6, 10e6, PEG_FLOOR_WAD));
+        vm.prank(operator);
+        account.exchange(IERC20(address(usdc)), 10e6, 0, _toBridge(10e6, 9.9e6));
+
+        assertEq(usdc.balanceOf(address(account)), 10e6);
+    }
+
+    function test_exchange_revertsWhenNoBridgeTokenIsSet() public {
+        vm.prank(seller);
+        account.setBridgeToken(IERC20(address(0)));
+
+        vm.expectRevert(PayoutAccount.BridgeNotSet.selector);
+        vm.prank(operator);
+        account.exchange(IERC20(address(usdc)), 10e6, 0, _toBridge(10e6, 9.99e6));
+    }
+
+    function test_exchange_revertsWithoutARouteIntoTheBridge() public {
+        MockERC20 other = new MockERC20("Other", "OTH", 6);
+        other.mint(address(account), 10e6);
+        VenueSwap.Call memory call = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (IERC20(address(other)), 10e6, usdt, 10e6))
+        });
+
+        vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RouteNotSet.selector, address(other), address(usdt)));
+        vm.prank(operator);
+        account.exchange(IERC20(address(other)), 10e6, 0, call);
+    }
+
+    /// Exchanges only ever run into the bridge token and never out of it, so funds cannot be cycled
+    /// back and forth at the floor to bleed the account.
+    function test_exchange_cannotStartFromTheBridgeToken() public {
+        // Even with a route set out of the bridge token, exchange refuses to sell it.
+        vm.prank(seller);
+        account.setRoute(usdt, IERC20(address(usdc)), PEG_FLOOR_WAD);
+        VenueSwap.Call memory call = VenueSwap.Call({
+            target: address(venue),
+            spender: address(venue),
+            data: abi.encodeCall(MockVenue.fill, (usdt, 10e6, IERC20(address(usdc)), 10e6))
+        });
+
+        vm.expectRevert(VenueSwap.SameToken.selector);
+        vm.prank(operator);
+        account.exchange(usdt, 10e6, 0, call);
+    }
+
+    function test_exchange_revertsForStranger() public {
+        vm.expectRevert(PayoutAccount.NotOperator.selector);
+        vm.prank(stranger);
+        account.exchange(IERC20(address(usdc)), 10e6, 0, _toBridge(10e6, 9.99e6));
+    }
+
+    /// The two steps together: USDC in, bridge token, then naira to the seller.
+    function test_exchangeThenPayout_turnsUsdcIntoNairaForTheRecipient() public {
+        vm.startPrank(operator);
+        account.exchange(IERC20(address(usdc)), 10e6, 0, _toBridge(10e6, 9.99e6));
+        account.payout(usdt, 19.99e6, 0, _fill(19.99e6, 19.99e6 * RATE));
+        vm.stopPrank();
+
+        assertEq(ngn.balanceOf(recipient), 19.99e6 * RATE);
+        assertEq(usdt.balanceOf(address(account)), 0);
+        assertEq(usdc.balanceOf(address(account)), 0);
     }
 
     function test_setRecipient_revertsOnZero() public {

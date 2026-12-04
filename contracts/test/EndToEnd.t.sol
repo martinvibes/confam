@@ -13,6 +13,7 @@ import {VenueSwap} from "../src/libraries/VenueSwap.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockTether} from "./mocks/MockTether.sol";
 import {MockVenue} from "./mocks/MockVenue.sol";
+import {Routes} from "./helpers/Routes.sol";
 import {x402BatchSettlement} from "./vendor/x402/x402BatchSettlement.sol";
 
 /// @notice The whole life of a tab, against the unmodified x402 reference contract:
@@ -67,7 +68,8 @@ contract EndToEndTest is Test {
                     operator: sellerServer,
                     recipient: sellerWallet,
                     payoutToken: IERC20(address(ngn)),
-                    minRateWad: 1400e18
+                    bridgeToken: IERC20(address(0)),
+                    routes: Routes.single(usdt, IERC20(address(ngn)), 1400e18)
                 }),
                 bytes32(0)
             )

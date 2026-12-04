@@ -16,6 +16,7 @@ contract DeployTest is Test {
 
         assertTrue(registry.isVenue(CeloAddresses.TEXTILE_REACTOR, CeloAddresses.TEXTILE_REACTOR));
         assertTrue(registry.isVenue(CeloAddresses.TEXTILE_VAULT_EXECUTOR, CeloAddresses.TEXTILE_VAULT_EXECUTOR));
+        assertTrue(registry.isVenue(CeloAddresses.UNISWAP_ROUTER, CeloAddresses.UNISWAP_ROUTER));
         // A venue is a pair: the reactor may not pull funds on a call to the executor, or the reverse.
         assertFalse(registry.isVenue(CeloAddresses.TEXTILE_REACTOR, CeloAddresses.TEXTILE_VAULT_EXECUTOR));
 

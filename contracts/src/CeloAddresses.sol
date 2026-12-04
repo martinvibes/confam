@@ -12,6 +12,9 @@ library CeloAddresses {
     /// @notice Tether USD (USD₮), 6 decimals.
     address internal constant USDT = 0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e;
 
+    /// @notice USDC, 6 decimals.
+    address internal constant USDC = 0xcebA9300f2b948710d2653dD7B07f33A8B32118C;
+
     /// @notice cNGN, the naira stablecoin, 6 decimals.
     address internal constant CNGN = 0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f;
 
@@ -20,4 +23,7 @@ library CeloAddresses {
 
     /// @notice Textile FX vault order executor. Target and spender when a quote fills from an operator vault.
     address internal constant TEXTILE_VAULT_EXECUTOR = 0x01b006d5c687bde182aa36F542f1f014144742e2;
+
+    /// @notice Uniswap v3 SwapRouter02. Used to exchange one dollar stablecoin for another, where Textile is thin.
+    address internal constant UNISWAP_ROUTER = 0x5615CDAb10dc425a742d643d949a7F474C01abc4;
 }

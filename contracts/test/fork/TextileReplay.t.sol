@@ -8,6 +8,7 @@ import {CeloAddresses} from "../../src/CeloAddresses.sol";
 import {PayoutAccount} from "../../src/PayoutAccount.sol";
 import {VenueRegistry} from "../../src/VenueRegistry.sol";
 import {VenueSwap} from "../../src/libraries/VenueSwap.sol";
+import {Routes} from "../helpers/Routes.sol";
 
 /// @notice Proves that a `PayoutAccount` can be the taker of a Textile FX fill, using real fills.
 ///
@@ -124,7 +125,8 @@ contract TextileReplayTest is Test {
                 operator: sellerServer,
                 recipient: sellerWallet,
                 payoutToken: CNGN,
-                minRateWad: 1400e18
+                bridgeToken: IERC20(address(0)),
+                routes: Routes.single(USDT, CNGN, 1400e18)
             })
         );
     }

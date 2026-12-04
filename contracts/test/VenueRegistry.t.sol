@@ -26,6 +26,15 @@ contract VenueRegistryTest is Test {
         registry.setVenue(target, spender, true);
     }
 
+    /// Giving up ownership would freeze the venue list for every account that uses it.
+    function test_renounceOwnership_isDisabled() public {
+        vm.expectRevert(VenueRegistry.RenounceDisabled.selector);
+        vm.prank(owner);
+        registry.renounceOwnership();
+
+        assertEq(registry.owner(), owner);
+    }
+
     function test_setVenue_emitsAndStores() public {
         assertFalse(registry.isVenue(target, spender));
 

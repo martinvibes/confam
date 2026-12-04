@@ -12,6 +12,7 @@ import {VenueRegistry} from "../../src/VenueRegistry.sol";
 import {WalletDepositCollector} from "../../src/WalletDepositCollector.sol";
 import {IX402BatchSettlement} from "../../src/interfaces/IX402BatchSettlement.sol";
 import {VenueSwap} from "../../src/libraries/VenueSwap.sol";
+import {Routes} from "../helpers/Routes.sol";
 import {MockVenue} from "../mocks/MockVenue.sol";
 
 /// @notice Runs Confam's contracts against live Celo mainnet state: the deployed x402 reference contract,
@@ -67,7 +68,8 @@ contract CeloForkTest is Test {
                     operator: sellerServer,
                     recipient: sellerWallet,
                     payoutToken: CNGN,
-                    minRateWad: 1000e18
+                    bridgeToken: IERC20(address(0)),
+                    routes: Routes.single(USDT, CNGN, 1000e18)
                 }),
                 bytes32(0)
             )

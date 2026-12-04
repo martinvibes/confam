@@ -12,6 +12,9 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 contract VenueRegistry is Ownable2Step {
     mapping(address target => mapping(address spender => bool allowed)) private _venues;
 
+    /// @notice Ownership cannot be given up: every payout account relies on this list being maintained.
+    error RenounceDisabled();
+
     /// @notice Emitted when a venue is allowed or removed.
     event VenueSet(address indexed target, address indexed spender, bool allowed);
 
@@ -27,6 +30,11 @@ contract VenueRegistry is Ownable2Step {
     function setVenue(address target, address spender, bool allowed) external onlyOwner {
         _venues[target][spender] = allowed;
         emit VenueSet(target, spender, allowed);
+    }
+
+    /// @notice Disabled. An ownerless registry could never add a venue or remove a compromised one.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
     }
 
     /// @notice Whether `(target, spender)` is an allowed venue.

@@ -8,6 +8,7 @@ import {Errors} from "@openzeppelin/contracts/utils/Errors.sol";
 import {PayoutAccount} from "../src/PayoutAccount.sol";
 import {PayoutAccountFactory} from "../src/PayoutAccountFactory.sol";
 import {VenueRegistry} from "../src/VenueRegistry.sol";
+import {Routes} from "./helpers/Routes.sol";
 
 contract PayoutAccountFactoryTest is Test {
     VenueRegistry internal registry;
@@ -16,6 +17,7 @@ contract PayoutAccountFactoryTest is Test {
     address internal seller = makeAddr("seller");
     address internal recipient = makeAddr("recipient");
     address internal token = makeAddr("token");
+    address internal usdt = makeAddr("usdt");
 
     function setUp() public {
         registry = new VenueRegistry(makeAddr("registryOwner"));
@@ -28,7 +30,8 @@ contract PayoutAccountFactoryTest is Test {
             operator: address(0),
             recipient: recipient,
             payoutToken: IERC20(token),
-            minRateWad: 1400e18
+            bridgeToken: IERC20(address(0)),
+            routes: Routes.single(IERC20(usdt), IERC20(token), 1400e18)
         });
     }
 
