@@ -20,7 +20,14 @@ import {VenueSwap} from "./libraries/VenueSwap.sol";
 ///      Invariant: tokens leave this account only
 ///        (a) to `recipient`, or
 ///        (b) to an allowlisted venue inside a swap that returns at least `minRateWad` per unit spent.
-///      The operator can choose when to convert and through which allowed venue, but never where funds end up.
+///      The operator chooses when to convert, through which allowed venue, and with which order, but never
+///      where the proceeds end up.
+///
+///      The rate floor is the security boundary for the operator key, and it must be greater than zero.
+///      Swap calldata is supplied by the operator, so a stolen operator key could route an order of its own
+///      making through an allowed venue. The worst it can do is convert at exactly the floor: the loss is
+///      the gap between the market rate and the floor, on the balance held at that moment. Owners should
+///      keep the floor close to the market rate and sweep the account often.
 ///
 ///      The account holds the seller's input token between settlement and payout. An RFQ venue such as
 ///      Textile FX only issues a firm quote to a taker that already holds the sell token, so that order of
@@ -38,7 +45,8 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
     /// @param recipient Where every payout is sent.
     /// @param payoutToken The token the seller wants to be paid in.
     /// @param minRateWad The lowest acceptable rate, in payout-token base units per input-token base unit,
-    ///        scaled by 1e18. It assumes inputs share one decimal precision (dollar stablecoins on Celo use 6).
+    ///        scaled by 1e18. Must be greater than zero. It is expressed in base units, so it has to be set
+    ///        for the decimals of the tokens in use (USD₮ and cNGN on Celo both use 6).
     struct Config {
         address owner;
         address operator;
@@ -86,6 +94,8 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
     error NotOperator();
     /// @notice A required address was zero.
     error ZeroAddress();
+    /// @notice The rate floor was zero. A zero floor would let the operator sell the balance for nothing.
+    error ZeroRateFloor();
     /// @notice The swap returned less per unit spent than the owner's floor.
     error RateBelowFloor(uint256 received, uint256 spent, uint256 minRateWad);
 
@@ -119,8 +129,7 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         emit OwnershipTransferred(address(0), config.owner);
         operator = config.operator;
         emit OperatorSet(config.operator);
-        minRateWad = config.minRateWad;
-        emit MinRateSet(config.minRateWad);
+        _setMinRateWad(config.minRateWad);
     }
 
     /// @notice Converts up to `amountIn` of `tokenIn` into the payout token and sends the proceeds to the recipient.
@@ -177,12 +186,11 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         _setPayoutToken(newPayoutToken);
     }
 
-    /// @notice Changes the rate floor. See `Config.minRateWad` for units.
+    /// @notice Changes the rate floor. See `Config.minRateWad` for units. Must be greater than zero.
     function setMinRateWad(
         uint256 newMinRateWad
     ) external onlyOwner {
-        minRateWad = newMinRateWad;
-        emit MinRateSet(newMinRateWad);
+        _setMinRateWad(newMinRateWad);
     }
 
     /// @notice Hands the account to a new owner.
@@ -192,6 +200,14 @@ contract PayoutAccount is Initializable, ReentrancyGuardTransient {
         if (newOwner == address(0)) revert ZeroAddress();
         emit OwnershipTransferred(owner, newOwner);
         owner = newOwner;
+    }
+
+    function _setMinRateWad(
+        uint256 newMinRateWad
+    ) private {
+        if (newMinRateWad == 0) revert ZeroRateFloor();
+        minRateWad = newMinRateWad;
+        emit MinRateSet(newMinRateWad);
     }
 
     function _setRecipient(

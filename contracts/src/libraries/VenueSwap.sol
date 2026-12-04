@@ -13,7 +13,11 @@ import {VenueRegistry} from "../VenueRegistry.sol";
 ///        1. the `(target, spender)` pair must be allowlisted, so the call cannot be aimed at a token or at
 ///           any contract that would do something other than swap;
 ///        2. the spender is approved for exactly `maxIn` and the approval is cleared afterwards;
-///        3. the result is measured as balance changes of the calling contract, and both bounds are enforced.
+///        3. the result is measured as balance changes of the calling contract: no more than `maxIn` may
+///           leave and no less than `minOut` may arrive, or the call reverts.
+///      These checks bound a single call's loss to `maxIn` less the value of `minOut`. They say nothing
+///      about whether the rate is a fair one. A caller that passes a low `minOut` must enforce its own
+///      rate floor on the returned amounts, as `PayoutAccount` does.
 ///      The calling contract should hold a reentrancy guard around any function that uses this library.
 library VenueSwap {
     using SafeERC20 for IERC20;

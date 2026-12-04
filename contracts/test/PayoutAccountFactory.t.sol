@@ -28,7 +28,7 @@ contract PayoutAccountFactoryTest is Test {
             operator: address(0),
             recipient: recipient,
             payoutToken: IERC20(token),
-            minRateWad: 0
+            minRateWad: 1400e18
         });
     }
 

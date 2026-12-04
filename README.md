@@ -82,7 +82,7 @@ CELO_RPC_URL=https://forno.celo.org pnpm --filter @confam/contracts run test:for
 
 - [x] Design and plan
 - [x] Settlement contracts: `WalletDepositCollector`, `PayoutAccount`, `PayoutAccountFactory`, `VenueRegistry`, `VenueSwap`
-- [x] 43 offline tests, including the full tab lifecycle against the unmodified x402 reference contract
+- [x] 46 offline tests, including the full tab lifecycle against the unmodified x402 reference contract
 - [x] 6 Celo mainnet fork tests against the deployed reference contract, real USD₮ and real cNGN
 - [ ] SDK: buyer kit, seller kit, settlement agent
 - [ ] Facilitator for Celo
@@ -102,6 +102,8 @@ CELO_RPC_URL=https://forno.celo.org pnpm --filter @confam/contracts run test:for
 **The official channel contract works with a wallet-sent deposit.** [`CeloFork.t.sol`](contracts/test/fork/CeloFork.t.sol) deposits real USD₮ into the deployed `x402BatchSettlement` through `WalletDepositCollector`, claims a signed voucher, settles into a `PayoutAccount` and pays out real cNGN.
 
 **Hostile inputs are rejected.** The tests include a caller aiming swap calldata at the token itself, a venue returning less than the floor, and an attacker asking the settlement contract to pull a victim's approved tokens into a channel the attacker controls.
+
+**Independently reviewed.** A separate reviewer read the contracts against the live Textile source before deployment. It found one real weakness: a seller could set a zero rate floor, which would let a stolen server key sell the account's balance for nothing. The contract now rejects a zero floor, with tests, and the docs state exactly what the floor does and does not protect.
 
 Not yet verified on mainnet: Textile's API issuing a firm quote that names our own account as taker. The list is kept in [docs/design.md](docs/design.md#unverified).
 

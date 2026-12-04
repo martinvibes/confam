@@ -62,7 +62,9 @@ The reference contract funds a channel through a pluggable collector. The two re
 2. the spender is approved for exactly `maxIn`, the call is made, and the approval is reset to zero;
 3. the amounts are measured as balance changes: `spent <= maxIn` and `received >= minOut`, or the transaction reverts.
 
-The allowlist is necessary and not only defence in depth. Without it a caller could name the token itself as the target and plant an approval. With it, the post-conditions bound the loss from any single call to nothing.
+The allowlist is necessary and not only defence in depth. Without it a caller could name the token itself as the target and plant an approval.
+
+What the checks do and do not guarantee: a single call can lose at most `maxIn` less the value of `minOut`. They do not judge whether the rate is fair. A venue such as Textile's reactor will fill any validly signed order, including one a malicious caller made themselves, so a contract that lets a hot key supply the calldata must also enforce a rate floor of its own. `PayoutAccount` does.
 
 Initial venues are Textile's `LimitOrderReactor` and `VaultOrderExecutor` on Celo. A Textile quote names which of the two is the spender.
 
@@ -72,7 +74,7 @@ Initial venues are Textile's `LimitOrderReactor` and `VaultOrderExecutor` on Cel
 
 Invariant: tokens leave a `PayoutAccount` only (a) to its `recipient`, or (b) to an allowlisted venue inside a swap that returns at least the owner's rate floor.
 
-- `payout(tokenIn, amountIn, minOut, call)` — operator or owner. Converts and forwards to the recipient. Requires `received * 1e18 >= spent * minRateWad`.
+- `payout(tokenIn, amountIn, minOut, call)` — operator or owner. Converts and forwards to the recipient. Requires `received * 1e18 >= spent * minRateWad`. The floor must be greater than zero: it is the boundary for the operator key, whose worst case is converting at exactly the floor.
 - `forward(token, amount)` — operator or owner. Sends a token to the recipient unconverted, for totals under a venue's minimum.
 - Owner-only setters for operator, recipient, payout token and rate floor.
 
@@ -101,7 +103,9 @@ Any party may call `release`; the conditions, not the caller, decide. This is sp
 - Calldata for swaps is supplied by an offchain party and is never trusted; see `VenueSwap`.
 - `PayoutAccount` does not implement ERC-1271. USD₮ on Celo accepts contract signatures for `permit` and `transferWithAuthorization`, so a permissive signature check would let an operator key move the balance anywhere.
 - The registry owner can add venues. A malicious venue still cannot take funds without returning the floor amount, but the owner key should be a multisig before real volume.
-- A seller must claim before a payer's timed withdrawal finalises. The settlement agent treats a pending withdrawal as the highest-priority work.
+- A seller must claim before a payer's timed withdrawal finalises. The settlement agent treats a pending withdrawal as the highest-priority work, and the seller kit defaults to a 24-hour withdrawal delay, not the 15-minute protocol minimum.
+- A seller's rate floor is a fixed number and the naira moves. Set too high, it blocks honest payouts; too low, it widens what a stolen operator key could take. The settlement agent reports when the market rate drifts from the floor.
+- The contracts were reviewed by an independent reviewer before deployment. The review found that a zero rate floor voided the payout invariant; the contract now rejects it.
 
 ## Hackathon mapping
 

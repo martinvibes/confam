@@ -104,6 +104,15 @@ contract PayoutAccountTest is Test {
         factory.create(config, bytes32(0));
     }
 
+    /// A zero floor would let the operator key sell the whole balance for nothing, so it is not a valid setting.
+    function test_initialize_revertsOnZeroRateFloor() public {
+        PayoutAccount.Config memory config = _config();
+        config.minRateWad = 0;
+
+        vm.expectRevert(PayoutAccount.ZeroRateFloor.selector);
+        factory.create(config, bytes32(0));
+    }
+
     // -------------------------------------------------------------------- payout
 
     function test_payout_convertsAndForwardsToRecipient() public {
@@ -140,6 +149,16 @@ contract PayoutAccountTest is Test {
         assertEq(received, 4e6 * RATE);
         assertEq(usdt.balanceOf(address(account)), 6e6);
         assertEq(ngn.balanceOf(recipient), 4e6 * RATE);
+    }
+
+    /// The operator sets no minimum and routes an order that pays nothing back, which is what a stolen
+    /// operator key would do with a maker order of its own. The owner's floor is what refuses it.
+    function test_payout_revertsWhenVenueReturnsNothing_andCallerSetsNoMinimum() public {
+        vm.expectRevert(abi.encodeWithSelector(PayoutAccount.RateBelowFloor.selector, 0, 10e6, FLOOR_WAD));
+        vm.prank(operator);
+        account.payout(usdt, 10e6, 0, _fill(10e6, 0));
+
+        assertEq(usdt.balanceOf(address(account)), 10e6);
     }
 
     function test_payout_revertsForStranger() public {
@@ -240,6 +259,14 @@ contract PayoutAccountTest is Test {
         assertEq(account.owner(), newOwner);
 
         vm.stopPrank();
+    }
+
+    function test_setMinRateWad_revertsOnZero() public {
+        vm.expectRevert(PayoutAccount.ZeroRateFloor.selector);
+        vm.prank(seller);
+        account.setMinRateWad(0);
+
+        assertEq(account.minRateWad(), FLOOR_WAD);
     }
 
     function test_setRecipient_revertsOnZero() public {
