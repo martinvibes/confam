@@ -22,7 +22,7 @@ export function MainnetRun() {
           <a className="link" href={explorerTransaction(DEPLOYMENT.agentRegistration)}>
             agent {DEPLOYMENT.agentId}
           </a>{" "}
-          on Celo's ERC-8004 identity registry.{" "}
+          on Celo's <span className="whitespace-nowrap">ERC-8004</span> identity registry.{" "}
           <a className="link" href={explorerAddress(DEPLOYMENT.agentWallet)}>
             See its wallet
           </a>
