@@ -155,3 +155,19 @@ Each item has a named test in the task that owns the code.
 - [ ] **Step 3:** Run `CELO_RPC_URL=https://forno.celo.org forge test --match-path "test/fork/*"`. Expected: pass. Run `forge test` with the variable unset. Expected: fork tests reported as skipped, everything else passes.
 - [ ] **Step 4:** Write the deploy script and run it with `forge script --fork-url` (simulation only, no broadcast). Expected: three addresses logged.
 - [ ] **Step 5:** Commit: `test(contracts): add celo fork tests and deploy script`.
+
+### Task 7: Replay real Textile fills through PayoutAccount (added during execution)
+
+**Files:**
+- Test: `contracts/test/fork/TextileReplay.t.sol`
+- Create: `contracts/test/fork/fixtures/textile-fill-0x3d87452f.hex`, `contracts/test/fork/fixtures/textile-fill-0x5f79064d.hex`
+
+**Interfaces:**
+- Consumes: `PayoutAccount`, `VenueRegistry`, `VenueSwap`, `CeloAddresses`.
+
+A Textile order can only be filled by the taker its maker signed for, so a fork test cannot invent one. Each case forks Celo at the block before a real USD₮ → cNGN fill, etches `PayoutAccount` code at the original taker's address, and sends the original calldata to the live reactor through `payout`.
+
+- [ ] **Step 1:** Save the input of mainnet transactions `0x3d87452f…0581` (block 84,445,431; 1.107637 USD₮ for 1,600 cNGN) and `0x5f79064d…373b` (block 84,462,050; 199.57 USD₮ for 288,252.060438 cNGN) as fixtures.
+- [ ] **Step 2:** Write `test_fork_replay_smallExactOutputFill`, `test_fork_replay_largerFill` and `test_fork_replay_revertsWhenCallerWantsMoreThanTheOrderPays`. Assert `spent`, `received`, the seller's cNGN balance, the taker's USD₮ balance change and a zero residual allowance.
+- [ ] **Step 3:** Run `CELO_RPC_URL=https://forno.celo.org forge test --match-contract TextileReplay`. Expected: 3 pass. With the variable unset: 3 skipped.
+- [ ] **Step 4:** Commit: `test(contracts): replay real textile fills through the payout account`.

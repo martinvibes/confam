@@ -113,6 +113,6 @@ Any party may call `release`; the conditions, not the caller, decide. This is sp
 
 ## Unverified
 
-- A Textile firm quote that names a plain contract as taker, requested with a self-serve API key.
+- A Textile firm quote that names a plain contract as taker, requested with a self-serve API key. The onchain half is verified: `contracts/test/fork/TextileReplay.t.sol` replays two real mainnet USD₮ → cNGN fills through a `PayoutAccount` placed at the original taker's address, against the live reactor, maker signatures and fee controller. What remains is the API issuing such a quote for our own account.
 - How an Altana session cap accounts for tokens pulled by an allowlisted contract.
 - Whether Celo's attribution indexer credits the Schema 2 suffix the official facilitator writes on claims.
