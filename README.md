@@ -64,7 +64,7 @@ docs/             Design and implementation plans.
 
 ## Quick start
 
-Requires Node 22, pnpm 10 and [Foundry](https://getfoundry.sh).
+Requires Node 22, pnpm 10 and [Foundry](https://getfoundry.sh) 1.2.2 (`foundryup -i v1.2.2`; CI pins the same version so formatting checks agree).
 
 ```sh
 pnpm install

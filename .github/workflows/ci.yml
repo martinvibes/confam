@@ -20,7 +20,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # Pinned: `forge fmt` output differs between Foundry releases, and fmt:check must match local runs.
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.2.2
       - run: pnpm install --frozen-lockfile
       - run: pnpm contracts:build
       - run: pnpm contracts:test
