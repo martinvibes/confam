@@ -56,10 +56,47 @@ The design, including what has and has not been verified on mainnet, is in [docs
 
 ```
 contracts/        Solidity (Foundry). Sources, tests, deploy script.
-packages/sdk/     TypeScript kit for buyers and sellers.            (in progress)
-apps/facilitator/ batch-settlement facilitator configured for Celo. (in progress)
+packages/sdk/     TypeScript kit: buyer, seller, settlement agent, facilitator, venues.
 apps/web/         Web app.                                          (in progress)
 docs/             Design and implementation plans.
+```
+
+## Using the kit
+
+A buyer agent pays any x402 `batch-settlement` seller. The first request opens a tab from the wallet; every request after that is a signed voucher and no transaction.
+
+```ts
+import { createBuyer, viemDepositSender } from "@confam/sdk";
+
+const buyer = createBuyer({
+  payer,                 // the wallet that owns the tab
+  voucherSigner,         // a separate key that signs vouchers and holds no funds
+  publicClient,
+  sender: viemDepositSender({ walletClient, publicClient, dataSuffix }),
+  collector,             // WalletDepositCollector
+  tabSize: 2_000_000n,   // 2 USD₮
+});
+
+const response = await buyer.fetch("https://seller.example/rate");
+await buyer.closeTab("https://seller.example/rate"); // refund what was not spent
+```
+
+A seller prices a route in USD₮ and is paid in cNGN. The settlement agent does the back-office work.
+
+```ts
+import { createSeller, SettlementAgent, textileVenue, TextileClient, celoTokens } from "@confam/sdk";
+
+const seller = await createSeller({ payoutAccount, operator, facilitator, publicClient, token: celoTokens.USDT });
+// register routes with seller.resourceServer and seller.accept(1_000n) using @x402/hono
+
+const agent = new SettlementAgent({
+  channelManager: seller.channelManager,
+  payoutAccount, publicClient, operatorWallet,
+  tokenIn: celoTokens.USDT.address,
+  venues: [textileVenue({ client: new TextileClient({ apiKey }) })],
+  dataSuffix,
+});
+const report = await agent.tick(); // claim, settle, quote, pay out if the rate clears the seller's floor
 ```
 
 ## Quick start
@@ -68,14 +105,19 @@ Requires Node 22, pnpm 10 and [Foundry](https://getfoundry.sh) 1.2.2 (`foundryup
 
 ```sh
 pnpm install
-pnpm contracts:build
-pnpm contracts:test
+pnpm build          # compile contracts, type-check the kit
+pnpm test           # 46 contract tests and 37 kit tests, offline, no secrets
 ```
 
-Tests run offline with no secrets. Tests that fork Celo mainnet are skipped unless `CELO_RPC_URL` is set:
+Tests against live Celo mainnet state are opt-in:
 
 ```sh
+# contracts: the deployed x402 contract, real tokens, replayed Textile fills
 CELO_RPC_URL=https://forno.celo.org pnpm --filter @confam/contracts run test:fork
+
+# the whole product, through the kit, on a local fork
+anvil --fork-url https://forno.celo.org --port 8599
+CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 ```
 
 ## What is built
@@ -84,8 +126,9 @@ CELO_RPC_URL=https://forno.celo.org pnpm --filter @confam/contracts run test:for
 - [x] Settlement contracts: `WalletDepositCollector`, `PayoutAccount`, `PayoutAccountFactory`, `VenueRegistry`, `VenueSwap`
 - [x] 46 offline tests, including the full tab lifecycle against the unmodified x402 reference contract
 - [x] 6 Celo mainnet fork tests against the deployed reference contract, real USD₮ and real cNGN
-- [ ] SDK: buyer kit, seller kit, settlement agent
-- [ ] Facilitator for Celo
+- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, 37 offline tests
+- [x] A `batch-settlement` facilitator for Celo, usable in process or over HTTP
+- [x] End-to-end test of the whole product on a fork of Celo mainnet
 - [ ] `ConfamJobs` escrow
 - [ ] Web app
 - [ ] Mainnet deployment and tagged transactions
@@ -100,6 +143,8 @@ CELO_RPC_URL=https://forno.celo.org pnpm --filter @confam/contracts run test:for
 | [`0x5f79064d…373b`](https://celoscan.io/tx/0x5f79064dd5258a9a7334a5d1f3ba2195e8042aba73379227df80ab508fd3373b) | 199.570000 | 288,252.060438 |
 
 **The official channel contract works with a wallet-sent deposit.** [`CeloFork.t.sol`](contracts/test/fork/CeloFork.t.sol) deposits real USD₮ into the deployed `x402BatchSettlement` through `WalletDepositCollector`, claims a signed voucher, settles into a `PayoutAccount` and pays out real cNGN.
+
+**The whole product runs end to end.** [`e2e.fork.test.ts`](packages/sdk/test/e2e.fork.test.ts) runs on a fork of Celo mainnet with the official x402 client, server and facilitator code: the buyer's wallet makes one tagged deposit, six requests are paid with vouchers and no transactions, the settlement agent claims and settles 1.5 USD₮ into the seller's payout account and converts it to cNGN through a real pool, and the buyer closes the tab and is refunded the unspent 0.5 USD₮.
 
 **Hostile inputs are rejected.** The tests include a caller aiming swap calldata at the token itself, a venue returning less than the floor, and an attacker asking the settlement contract to pull a victim's approved tokens into a channel the attacker controls.
 

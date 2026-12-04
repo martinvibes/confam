@@ -11,7 +11,8 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:fork": "vitest run test/e2e.fork.test.ts"
   },
   "dependencies": {
     "@celo/attribution-tags": "0.7.0",
@@ -25,6 +26,7 @@
   "devDependencies": {
     "@types/node": "^22.13.4",
     "typescript": "~5.9.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@hono/node-server": "^2.1.11"
   }
 }

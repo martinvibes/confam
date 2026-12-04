@@ -45,6 +45,9 @@ importers:
         specifier: ^2.58.8
         version: 2.58.8(typescript@5.9.3)(zod@4.6.7)
     devDependencies:
+      '@hono/node-server':
+        specifier: ^2.1.11
+        version: 2.1.11(hono@4.13.23)
       '@types/node':
         specifier: ^22.13.4
         version: 22.20.7
@@ -137,6 +140,12 @@ packages:
     peerDependenciesMeta:
       viem:
         optional: true
+
+  '@hono/node-server@2.1.11':
+    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      hono: ^4 || ^5.0.0-0
 
   '@jridgewell/resolve-uri@3.1.3':
     resolution: {integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==}
@@ -764,6 +773,10 @@ snapshots:
     transitivePeerDependencies:
       - typescript
       - zod
+
+  '@hono/node-server@2.1.11(hono@4.13.23)':
+    dependencies:
+      hono: 4.13.23
 
   '@jridgewell/resolve-uri@3.1.3': {}
 
