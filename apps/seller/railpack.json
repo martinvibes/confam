@@ -3,6 +3,11 @@
   "packages": {
     "node": "22"
   },
+  "steps": {
+    "build": {
+      "commands": ["pnpm --filter @confam/seller run build"]
+    }
+  },
   "deploy": {
     "startCommand": "node apps/seller/dist/seller.mjs"
   }
