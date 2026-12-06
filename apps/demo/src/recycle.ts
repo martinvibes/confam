@@ -1,19 +1,28 @@
 /**
- * Turns the demo seller's naira back into dollars, so the next test tab has something to spend.
+ * Swaps one of the deployer's tokens for another in a Uniswap pool, so the next test tab has
+ * something to spend.
  *
  * Every tab pays the seller in cNGN and the demo seller's recipient is the deployer, so after a few
- * runs the money is all naira. This swaps some of it for USDT in the Uniswap pool. The transactions
- * are real and carry the builder code.
+ * runs the money is all naira. By default this swaps some of it for USDT. The transactions are real
+ * and carry the builder code.
  *
- *   NAIRA=2000 pnpm --filter @confam/demo recycle
+ *   AMOUNT=2000 pnpm --filter @confam/demo recycle                 naira for USDT
+ *   SELL=USDT BUY=USDC AMOUNT=0.6 pnpm --filter @confam/demo recycle
  */
 import { celoAddresses, celoPaymentTokens, celoPayoutTokens, erc20Abi } from "@confam/sdk";
 import { formatUnits, parseAbi, parseUnits } from "viem";
 import { balanceOf, deployer, publicClient, record, TAG, walletFor } from "./context";
 
-const CNGN = celoPayoutTokens.cNGN;
-const USDT = celoPaymentTokens.USDT;
-const NAIRA = parseUnits(process.env.NAIRA ?? "2000", CNGN.decimals);
+const TOKENS = { ...celoPaymentTokens, ...celoPayoutTokens };
+const token = (variable: string, fallback: keyof typeof TOKENS) => {
+  const name = (process.env[variable] ?? fallback) as keyof typeof TOKENS;
+  const found = TOKENS[name];
+  if (!found) throw new Error(`${variable}=${name} is not a token this knows.`);
+  return found;
+};
+const SELL = token("SELL", "cNGN");
+const BUY = token("BUY", "USDT");
+const AMOUNT = parseUnits(process.env.AMOUNT ?? "2000", SELL.decimals);
 /** The most the swap may lose against the pool's own quote. */
 const SLIPPAGE_BPS = 50n;
 const FEE = 100;
@@ -29,21 +38,25 @@ const routerAbi = parseAbi([
 
 async function main() {
   const wallet = walletFor(deployer);
-  const held = await balanceOf(CNGN.address, deployer.address);
-  if (held < NAIRA)
-    throw new Error(`The deployer holds ₦${formatUnits(held, CNGN.decimals)}, less than asked.`);
+  const held = await balanceOf(SELL.address, deployer.address);
+  if (held < AMOUNT)
+    throw new Error(
+      `The deployer holds ${formatUnits(held, SELL.decimals)} ${SELL.symbol}, less than asked.`,
+    );
 
   const { result } = await publicClient.simulateContract({
     address: celoAddresses.uniswapQuoter,
     abi: quoterAbi,
     functionName: "quoteExactInputSingle",
     args: [
-      { tokenIn: CNGN.address, tokenOut: USDT.address, amountIn: NAIRA, fee: FEE, sqrtPriceLimitX96: 0n },
+      { tokenIn: SELL.address, tokenOut: BUY.address, amountIn: AMOUNT, fee: FEE, sqrtPriceLimitX96: 0n },
     ],
   });
   const quoted = result[0];
   const minimum = (quoted * (10_000n - SLIPPAGE_BPS)) / 10_000n;
-  console.log(`₦${formatUnits(NAIRA, CNGN.decimals)} quotes at ${formatUnits(quoted, USDT.decimals)} USDT`);
+  console.log(
+    `${formatUnits(AMOUNT, SELL.decimals)} ${SELL.symbol} quotes at ${formatUnits(quoted, BUY.decimals)} ${BUY.symbol}`,
+  );
 
   const confirm = async (step: string, hash: `0x${string}`) => {
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
@@ -51,43 +64,43 @@ async function main() {
     record(step, hash);
   };
   const allowance = await publicClient.readContract({
-    address: CNGN.address,
+    address: SELL.address,
     abi: erc20Abi,
     functionName: "allowance",
     args: [deployer.address, celoAddresses.uniswapRouter],
   });
-  if (allowance < NAIRA) {
+  if (allowance < AMOUNT) {
     const approve = await wallet.writeContract({
-      address: CNGN.address,
+      address: SELL.address,
       abi: erc20Abi,
       functionName: "approve",
-      args: [celoAddresses.uniswapRouter, NAIRA],
+      args: [celoAddresses.uniswapRouter, AMOUNT],
       dataSuffix: TAG,
     });
     await confirm("approve the router", approve);
   }
 
-  const before = await balanceOf(USDT.address, deployer.address);
+  const before = await balanceOf(BUY.address, deployer.address);
   const swap = await wallet.writeContract({
     address: celoAddresses.uniswapRouter,
     abi: routerAbi,
     functionName: "exactInputSingle",
     args: [
       {
-        tokenIn: CNGN.address,
-        tokenOut: USDT.address,
+        tokenIn: SELL.address,
+        tokenOut: BUY.address,
         fee: FEE,
         recipient: deployer.address,
-        amountIn: NAIRA,
+        amountIn: AMOUNT,
         amountOutMinimum: minimum,
         sqrtPriceLimitX96: 0n,
       },
     ],
     dataSuffix: TAG,
   });
-  await confirm("swap naira for USDT", swap);
-  const received = (await balanceOf(USDT.address, deployer.address)) - before;
-  console.log(`  received ${formatUnits(received, USDT.decimals)} USDT`);
+  await confirm(`swap ${SELL.symbol} for ${BUY.symbol}`, swap);
+  const received = (await balanceOf(BUY.address, deployer.address)) - before;
+  console.log(`  received ${formatUnits(received, BUY.decimals)} ${BUY.symbol}`);
 }
 
 main().then(
