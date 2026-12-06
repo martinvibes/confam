@@ -1,7 +1,7 @@
 /**
  * Buys from a live Confam seller the way any agent would: over HTTP, with nothing but its URL.
  *
- *   pnpm --filter @confam/demo buy                      the hosted demo seller's default address
+ *   pnpm --filter @confam/demo buy                      the hosted demo seller, paid in USDC
  *   SELLER_URL=http://127.0.0.1:3220 PAY_IN=USDT pnpm --filter @confam/demo buy
  *
  * It opens a tab from the buyer's wallet, pays for eight requests with signed vouchers, asks the
@@ -32,7 +32,9 @@ interface SellerInfo {
   menu: { slug: string; item: string; price: string }[];
 }
 
-const SELLER = (process.env.SELLER_URL ?? "http://127.0.0.1:3220").replace(/\/$/, "");
+/** The seller Confam hosts. Any other Confam seller works the same way. */
+const HOSTED = "https://confam-seller-production.up.railway.app";
+const SELLER = (process.env.SELLER_URL ?? HOSTED).replace(/\/$/, "");
 const PAY_IN = process.env.PAY_IN === "USDT" ? celoPaymentTokens.USDT : celoPaymentTokens.USDC;
 const PATH = PAY_IN === celoPaymentTokens.USDT ? "usdt" : "usdc";
 const REQUESTS = Number(process.env.REQUESTS ?? 8);

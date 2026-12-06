@@ -4,7 +4,7 @@
 
 Confam is a settlement layer on [Celo](https://celo.org) for AI agents and the people they work for. It builds on x402's official `batch-settlement` payment scheme and adds what that scheme leaves open: payout in a local stablecoin, deposits a wallet's own spending rules can enforce, and an escrow for work that happens in the physical world.
 
-> Status: built for the Celo **Agents Open for Business** hackathon and **live on Celo mainnet** since 4 December 2026. An agent has paid a seller per request in USDC and the seller has been paid in naira through Textile, with every transaction tagged. See [Live on Celo mainnet](#live-on-celo-mainnet).
+> Status: built for the Celo **Agents Open for Business** hackathon and **live on Celo mainnet** since 4 December 2026. An agent has paid a seller per request in USDC and the seller has been paid in naira through Textile, with every transaction tagged. Anyone can now do the same from the web app with their own wallet, against a seller that is always on. See [Live on Celo mainnet](#live-on-celo-mainnet) and [A tab anyone can run](#a-tab-anyone-can-run).
 
 ## The problem
 
@@ -84,6 +84,27 @@ The settlement agent's wallet is [`0xe28280d584edc4236bC629a28F51BFF66f220e0F`](
 
 Each run writes a record with every transaction hash to [`deployments/runs`](deployments/runs).
 
+### A tab anyone can run
+
+A seller is hosted at [`confam-seller-production.up.railway.app`](https://confam-seller-production.up.railway.app/info). It sells live exchange rates for 0.05 to 0.25 dollars a request, takes USDC or USD₮ on a tab, and runs the settlement agent that pays it out in naira. Nothing about it is special-cased: it is [`apps/seller`](apps/seller), the kit's seller and agent behind a small HTTP server.
+
+There are two ways to buy from it.
+
+**From the web app, with a wallet.** The tab on the page has a *Real money* mode. Connect a wallet on Celo, and it puts 1.20 USDC or USD₮ of yours on a tab, buys eight rates with signatures made in the browser, has the seller's agent pay the seller in naira, and refunds what was not spent. The wallet sends one deposit and nothing else. The run below was made that way on 6 December 2026, in a phone-sized browser, paying in USD₮:
+
+| Step | What happened | Transaction |
+|---|---|---|
+| Open | The visitor's wallet deposits 1.20 USD₮ | [`0xa8841b49…5697`](https://celoscan.io/tx/0xa8841b49917df1397790f1a3cb17b6ed5591d6103e835b6ffdeb696018565697) |
+| Pay | Eight requests, 1.10 USD₮ in all, each a voucher signed in the browser. 11 seconds | none |
+| Claim | The seller's agent claims the 1.10 USD₮ | [`0xa2b6a51b…ba6e`](https://celoscan.io/tx/0xa2b6a51bd45ef70a429ea548b2b33ad96a16be3b86f0a08fd7011a793454ba6e) |
+| Collect | Settled into the seller's inbox and moved to the payout account | [`0xa501ecbd…0d35`](https://celoscan.io/tx/0xa501ecbd32f872cbe92b6de759c138e8fb02c608310a076b642a61a8bf520d35) |
+| Pay out | 1.10 USD₮ becomes **₦1,603.31** on Textile, 9 seconds after the claim | [`0x2fe3bf12…bdeb`](https://celoscan.io/tx/0x2fe3bf129b083e990f168e8c9d9509d482c6478ba1d44ecc58bddcd7c631bdeb) |
+| Refund | The unspent 0.10 USD₮ goes back to the visitor's wallet | [`0xa08e2212…e157`](https://celoscan.io/tx/0xa08e22124d5bfb044ba43c6b74462dd298e5945d4fe3f8298002a27f8329e157) |
+
+The page is built on the same kit a developer installs. The key that signs vouchers is made in the browser, holds no money, and is saved before the deposit, and the page asks the settlement contract on every visit, so a reload or a closed browser cannot orphan money on a tab. If a wallet reports a deposit as failed, the page looks for it on the chain before it says nothing moved.
+
+**From code, with an agent.** `pnpm --filter @confam/demo buy` does the same from Node with the keys in `.env`. See [Using the kit](#using-the-kit) to do it from your own project.
+
 **What the first run taught us.** The first tab's claim was mined, and the agent's very next read said there was nothing to collect. The public RPC spreads requests over several nodes, and at the same instant they disagreed by up to four blocks: the read had been answered, correctly, by a node still in the past. The money was safe in the settlement contract and was paid out on a later tick ([`0x51d2a050…b8a2`](https://celoscan.io/tx/0x51d2a0509884cbac5bcc90940b2e16d1d79d847937eaeca9ccff683ec3abb8a2), ₦1,525.29). The kit now ships [`readYourWritesHttp`](packages/sdk/src/read-your-writes.ts), a transport that sends each state read in one batch with `eth_blockNumber` and asks again until the answering node has reached the client's own last transaction. The agent also sends a firm quote again if the venue refuses it at first, and holds the balance instead of stopping if it is refused for good.
 
 ## Repository layout
@@ -92,30 +113,59 @@ Each run writes a record with every transaction hash to [`deployments/runs`](dep
 contracts/        Solidity (Foundry). Sources, tests, deploy script.
 packages/sdk/     TypeScript kit: buyer, seller, settlement agent, facilitator, venues.
 apps/demo/        Runs a real tab end to end with your own keys, on mainnet or a fork.
-apps/web/         Web app (Next.js): landing page and a live tab you can run.
+apps/seller/      The hosted seller: sells live rates on tabs and runs the agent that pays it out.
+apps/web/         Web app (Next.js): landing page and a tab you can run, in practice or with real money.
 deployments/      Mainnet addresses, the demo seller's configuration, and a record of every run.
 docs/             Design and implementation plans.
 ```
 
 ## Using the kit
 
-A buyer agent pays any x402 `batch-settlement` seller. The first request opens a tab from the wallet; every request after that is a signed voucher and no transaction.
+Install it from this repository. It is not on npm yet, and there is nothing to clone:
+
+```sh
+pnpm add "github:martinvibes/confam#path:/packages/sdk" viem
+```
+
+The kit ships as TypeScript source, so run it with something that reads TypeScript: `tsx`, Bun, Vite, or Next.js with `transpilePackages: ["@confam/sdk"]`.
+
+A buyer agent pays any x402 `batch-settlement` seller. The first request opens a tab from the wallet; every request after that is a signed voucher and no transaction. This buys a live naira rate from the hosted seller:
 
 ```ts
-import { createBuyer, viemDepositSender } from "@confam/sdk";
+import { createBuyer, readYourWritesHttp, viemDepositSender } from "@confam/sdk";
+import { createPublicClient, createWalletClient } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { celo } from "viem/chains";
+
+const SELLER = "https://confam-seller-production.up.railway.app";
+const payer = privateKeyToAccount(process.env.BUYER_PRIVATE_KEY as `0x${string}`); // holds USDC and a little CELO
+const transport = readYourWritesHttp("https://forno.celo.org");
+const publicClient = createPublicClient({ chain: celo, transport });
+const walletClient = createWalletClient({ account: payer, chain: celo, transport });
 
 const buyer = createBuyer({
-  payer,                 // the wallet that owns the tab
-  voucherSigner,         // a separate key that signs vouchers and holds no funds
+  payer,                                               // the wallet that owns the tab
+  voucherSigner: privateKeyToAccount(generatePrivateKey()), // signs vouchers, holds no funds
   publicClient,
-  sender: viemDepositSender({ walletClient, publicClient, dataSuffix }),
-  collector,             // WalletDepositCollector
-  tabSize: 2_000_000n,   // 2 USD₮
+  sender: viemDepositSender({ walletClient, publicClient, confirmations: 5 }),
+  collector: "0xADC24EF255A49E5Ed1E070742Fd5A593C0D66669", // WalletDepositCollector on Celo
+  tabSize: 1_200_000n,                                 // 1.20 USDC
 });
 
-const response = await buyer.fetch("https://seller.example/rate");
-await buyer.closeTab("https://seller.example/rate"); // refund what was not spent
+const rate = await (await buyer.fetch(`${SELLER}/tab/usdc/naira`)).json(); // 0.05 USDC, no transaction after the first
+await fetch(`${SELLER}/settle`, { method: "POST" });   // ask the seller's agent to settle now instead of on its timer
+await buyer.closeTab(`${SELLER}/tab/usdc/naira`);      // refund what was not spent
 ```
+
+Keep the voucher key if the process may restart, and give `createBuyer` a durable `storage`. Three more calls cover the cases around a request:
+
+| Call | What it is for |
+|---|---|
+| `buyer.openTab(url)` | Makes the deposit now, as a step of its own, without buying anything. |
+| `buyer.readTab(url)` | Reads the tab from the settlement contract and brings the buyer's record up to date. This is how a tab left open by an earlier run is found before asking for its refund. |
+| `viemDepositSender({ confirmations })` | How deep the approval and the deposit must be before the next step. Raise it on a public RPC, where the seller may read from a node a few blocks behind yours. |
+
+In a browser, import from `@confam/sdk/buyer`, which leaves the seller's code out of the bundle.
 
 A seller prices a route in USD₮ and is paid in cNGN. The settlement agent does the back-office work.
 
@@ -162,7 +212,7 @@ Run the web app locally:
 pnpm --filter @confam/web dev   # http://localhost:3210
 ```
 
-It needs no keys. The rates come from Textile's public preview endpoint, and the vouchers the demo tab signs use the same EIP-712 domain and type the settlement contract verifies. Its onchain steps are simulated in the browser and labelled as such.
+It needs no keys. The rates come from Textile's public preview endpoint. In *Practice* mode the vouchers the tab signs use the same EIP-712 domain and type the settlement contract verifies, and the onchain steps are simulated in the browser and labelled as such. In *Real money* mode nothing is simulated: the page talks to the hosted seller, or to the one named in `NEXT_PUBLIC_SELLER_URL` at build time.
 
 Build and serve it the way it is hosted:
 
@@ -181,7 +231,18 @@ CELO_RPC_URL=http://127.0.0.1:8599 POOL_PAYOUT=1 pnpm --filter @confam/demo tab 
 pnpm --filter @confam/demo tab      # mainnet: a 1.20 USDC tab, 1.05 of it spent, paid out in naira
 pnpm --filter @confam/demo settle   # run the settlement agent again, for example after a held payout
 pnpm --filter @confam/demo register # give the agent wallet its ERC-8004 identity, once
+pnpm --filter @confam/demo buy      # mainnet: buy eight rates from the hosted seller on a 1.20 USDC tab
+pnpm --filter @confam/demo recycle  # swap the naira the demo seller was paid back into dollars for another run
 ```
+
+Run the seller yourself, with the operator key of your own payout account and a Textile key in `.env`:
+
+```sh
+pnpm --filter @confam/seller dev                                          # http://localhost:3220
+SELLER_URL=http://127.0.0.1:3220 PAY_IN=USDT pnpm --filter @confam/demo buy
+```
+
+It keeps the vouchers it is owed on disk (`DATA_DIR`), pays out when a dollar or more is owed, sweeps every 15 minutes, and stops taking new tabs when its agent is low on gas. [`apps/seller/deploy.sh`](apps/seller/deploy.sh) puts it on a Railpack host such as Railway.
 
 Tests against live Celo mainnet state are opt-in:
 
@@ -200,14 +261,16 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 - [x] Settlement contracts: `WalletDepositCollector`, `PayoutAccount`, `PayoutAccountFactory`, `VenueRegistry`, `VenueSwap`
 - [x] 68 offline contract tests, including the full tab lifecycle against the unmodified x402 reference contract
 - [x] 6 Celo mainnet fork tests against the deployed reference contract, real USD₮ and real cNGN
-- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, ERC-8004 registration, 64 offline tests
+- [x] Kit: buyer, seller, settlement agent, Textile and Uniswap venues, ERC-8004 registration, 78 offline tests
 - [x] Pay in USD₮, USDC or USA₮; be paid in cNGN, IDRX, wARS or wBRL, with a rate floor per conversion
 - [x] A `batch-settlement` facilitator for Celo, usable in process or over HTTP
 - [x] End-to-end test of the whole product on a fork of Celo mainnet
-- [x] Web app: live rates from Textile, a tab you can run in any of three dollars and four local currencies with real voucher signatures, and a dependency-free server to host it, 64 tests
+- [x] Web app: live rates from Textile, a tab you can run in any of three dollars and four local currencies with real voucher signatures, and a dependency-free server to host it, 85 tests
 - [x] Mainnet deployment, source verified, and two real tabs paid in USDC and paid out in naira through Textile, every transaction tagged
 - [x] The settlement agent registered on the ERC-8004 identity registry as agent 10256
 - [x] A transport that reads its own writes on a load-balanced public RPC
+- [x] A hosted seller with its own settlement agent, paid on tabs in USDC or USD₮ and paid out in naira, 37 tests
+- [x] Real-money mode in the web app: a visitor's own wallet opens a tab on mainnet, pays per request and is refunded
 - [ ] `ConfamJobs` escrow
 
 ## Tokens
@@ -217,7 +280,7 @@ CONFAM_FORK_RPC=http://127.0.0.1:8599 pnpm --filter @confam/sdk run test:fork
 | Buyers pay in | USD₮, USDC, USA₮ | USD₮ is the bridge: the token Textile trades against local currencies. Others are swapped into it first. |
 | Sellers are paid in | cNGN, IDRX, wARS, wBRL | Whatever Textile has depth for against USD₮. Depth moves a lot: on the morning of 4 December 2026 it was about $32,000 for cNGN, $230,000 for IDRX, $11,000 for wARS and $13 for wBRL, and that evening about $4 for cNGN. A payout larger than the depth waits for the next tick. |
 
-A seller sets one rate floor per conversion they allow, and nothing else can run. USDC to USD₮ to cNGN has run on mainnet, and USD₮ to cNGN on a fork of it; the other currencies are supported by configuration and have not been run end to end.
+A seller sets one rate floor per conversion they allow, and nothing else can run. USDC to USD₮ to cNGN and USD₮ to cNGN have both run on mainnet; the other currencies are supported by configuration and have not been run end to end.
 
 ## Evidence
 
