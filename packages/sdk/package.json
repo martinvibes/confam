@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./attribution": "./src/attribution.ts",
     "./buyer": "./src/buyer.ts",
     "./cached": "./src/cached.ts"
   },

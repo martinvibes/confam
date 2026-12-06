@@ -67,7 +67,7 @@ async function main() {
       walletClient: walletFor(buyer),
       publicClient,
       dataSuffix: TAG,
-      confirmations: 6,
+      confirmations: 5,
     }),
     collector: info.collector,
     tabSize: tab,

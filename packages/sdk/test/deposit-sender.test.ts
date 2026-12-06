@@ -52,10 +52,17 @@ test("skips the approval when the collector is already allowed enough", async ()
   expect(sent).toEqual(["deposit"]);
 });
 
-test("waits for the deposit to be the asked number of blocks deep before reporting it", async () => {
+test("waits for each transaction to be the asked number of blocks deep before relying on it", async () => {
   const { walletClient, publicClient, waits } = fakes(0n);
-  const hash = await viemDepositSender({ walletClient, publicClient, confirmations: 6 }).deposit(request);
-  expect(waits.at(-1)).toEqual({ hash, confirmations: 6 });
-  // The approval only has to land before the deposit; it is not what the seller looks for.
-  expect(waits[0]?.confirmations).toBeUndefined();
+  const hash = await viemDepositSender({ walletClient, publicClient, confirmations: 5 }).deposit(request);
+  // The approval too: the deposit is simulated by whichever node answers, and one that is a block
+  // behind has not seen the approval and refuses it.
+  expect(waits.map((wait) => wait.confirmations)).toEqual([5, 5]);
+  expect(waits.at(-1)?.hash).toBe(hash);
+});
+
+test("waits one block when no depth is asked for", async () => {
+  const { walletClient, publicClient, waits } = fakes(0n);
+  await viemDepositSender({ walletClient, publicClient }).deposit(request);
+  expect(waits.map((wait) => wait.confirmations)).toEqual([undefined, undefined]);
 });

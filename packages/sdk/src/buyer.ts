@@ -3,11 +3,16 @@ import {
   type BatchSettlementDepositStrategy,
   BatchSettlementEvmScheme,
   type ClientChannelStorage,
+  computeChannelId,
   InMemoryClientChannelStorage,
+  readChannelBalanceAndTotalClaimed,
 } from "@x402/evm/batch-settlement/client";
 import { wrapFetchWithPayment, x402Client, x402HTTPClient } from "@x402/fetch";
 import type { Account, Address, Hash, Hex, LocalAccount, PublicClient, WalletClient } from "viem";
 import { erc20Abi, walletDepositCollectorAbi } from "./abis";
+
+/** Where a buyer keeps each tab's running total. Give `createBuyer` a durable one to survive a restart. */
+export type { ClientChannelStorage };
 
 /** The channel a deposit funds. Field for field the `ChannelConfig` of `x402BatchSettlement`. */
 export interface ChannelConfig {
@@ -97,9 +102,12 @@ export interface ViemDepositSenderOptions {
   /** ERC-8021 attribution suffix appended to both transactions. */
   dataSuffix?: Hex;
   /**
-   * How many blocks deep the deposit must be before it is reported. A seller checks the deposit
-   * through its own connection to the chain, which can be a few blocks behind the buyer's, and a
-   * voucher that arrives before the seller can see the deposit is refused. Defaults to 1.
+   * How many blocks deep each transaction must be before the next step relies on it. Defaults to 1.
+   *
+   * Raise it when the buyer and the seller reach the chain through a public endpoint. Such an
+   * endpoint answers from several nodes, some a few blocks behind: the deposit is simulated by one
+   * that may not have seen the approval yet, and the seller checks the deposit through its own
+   * connection before it accepts the first voucher.
    */
   confirmations?: number;
 }
@@ -115,9 +123,9 @@ export function viemDepositSender({
   if (!account) throw new Error("The wallet client needs an account to send deposits");
   const chain = walletClient.chain;
 
-  const confirm = async (hash: Hash, what: string, depth?: number) => {
+  const confirm = async (hash: Hash, what: string) => {
     const receipt = await publicClient.waitForTransactionReceipt(
-      depth === undefined ? { hash } : { hash, confirmations: depth },
+      confirmations === undefined ? { hash } : { hash, confirmations },
     );
     if (receipt.status !== "success") throw new Error(`${what} transaction ${hash} reverted`);
   };
@@ -165,7 +173,7 @@ export function viemDepositSender({
         args: [config, amount],
         dataSuffix,
       });
-      await confirm(hash, "deposit", confirmations);
+      await confirm(hash, "deposit");
       return hash;
     },
   };
@@ -193,11 +201,33 @@ export interface BuyerOptions {
   /** The most a single request may cost, as x402 spend control. Defaults to "$1". */
   maxAmountPerPayment?: string;
   onDeposit?: WalletDepositStrategyOptions["onDeposit"];
+  /** The `fetch` to send requests with. Defaults to the global one. */
+  fetch?: typeof fetch;
+}
+
+/** A tab as the settlement contract holds it. Amounts are base units of the tab's token. */
+export interface TabOnChain {
+  channelId: Hex;
+  /** What is in escrow for the tab, claimed or not. */
+  deposited: bigint;
+  /** The part of it the seller has claimed. The rest is the buyer's until they sign for more. */
+  claimed: bigint;
 }
 
 export interface Buyer {
   /** `fetch` that pays x402 `batch-settlement` offers: opens a tab from the wallet, then sends vouchers. */
   fetch: typeof fetch;
+  /**
+   * Opens the tab behind `url` now, without buying anything. `fetch` opens one on the first request
+   * anyway; this is for a buyer that wants the deposit to be its own step, or to fund a tab ahead of
+   * a burst. It does nothing when the tab already has a balance.
+   */
+  openTab(url: string): Promise<void>;
+  /**
+   * Reads the tab behind `url` from the settlement contract and brings the buyer's own record of it
+   * up to date. Use it to find a tab left open by an earlier run before asking for its refund.
+   */
+  readTab(url: string): Promise<TabOnChain>;
   /** Asks the seller to refund what is left on the tab behind `url`. Omit `amount` to close it. */
   closeTab(url: string, amount?: bigint): Promise<unknown>;
   scheme: BatchSettlementEvmScheme;
@@ -211,34 +241,67 @@ export interface Buyer {
 export function createBuyer(options: BuyerOptions): Buyer {
   const storage = options.storage ?? new InMemoryClientChannelStorage();
 
-  const scheme = new BatchSettlementEvmScheme(
-    // biome-ignore lint/suspicious/noExplicitAny: viem's client types are wider than the SDK's structural signer type.
-    toClientEvmSigner(options.payer as any, options.publicClient as any),
-    {
+  // biome-ignore lint/suspicious/noExplicitAny: viem's client types are wider than the SDK's structural signer type.
+  const signer = toClientEvmSigner(options.payer as any, options.publicClient as any);
+  const scheme = new BatchSettlementEvmScheme(signer, {
+    storage,
+    salt: options.salt ?? 0,
+    voucherSigner: toClientEvmSigner(options.voucherSigner),
+    depositStrategy: createWalletDepositStrategy({
+      sender: options.sender,
+      collector: options.collector,
       storage,
-      salt: options.salt ?? 0,
-      voucherSigner: toClientEvmSigner(options.voucherSigner),
-      depositStrategy: createWalletDepositStrategy({
-        sender: options.sender,
-        collector: options.collector,
-        storage,
-        tabSize: options.tabSize,
-        maxTabSize: options.maxTabSize,
-        onDeposit: options.onDeposit,
-      }),
-    },
-  );
+      tabSize: options.tabSize,
+      maxTabSize: options.maxTabSize,
+      onDeposit: options.onDeposit,
+    }),
+  });
 
   const client = new x402Client().setSpendControls({
     maxAmountPerPayment: options.maxAmountPerPayment ?? "$1",
   });
   client.register("eip155:*", scheme);
   const httpClient = new x402HTTPClient(client);
+  // Called as a plain function: a browser's `fetch` refuses to run as a method of another object.
+  const send: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init));
+
+  /** Asks `url` what it charges, without paying. */
+  const offerAt = async (url: string) => {
+    const unpaid = await send(url);
+    if (unpaid.status !== 402) throw new Error(`${url} answered ${unpaid.status}, not a 402 offer`);
+    const offer = httpClient.getPaymentRequiredResponse((name) => unpaid.headers.get(name));
+    const requirements = offer.accepts.find((accept) => accept.scheme === scheme.scheme);
+    if (!requirements) throw new Error(`${url} does not take ${scheme.scheme} payments`);
+    return { version: offer.x402Version, requirements };
+  };
 
   return {
-    fetch: wrapFetchWithPayment(fetch, httpClient) as typeof fetch,
+    fetch: wrapFetchWithPayment(send, httpClient) as typeof fetch,
+    async openTab(url) {
+      const { version, requirements } = await offerAt(url);
+      // Building a payment runs the deposit strategy when the tab is empty. The voucher it returns is
+      // dropped: it was never sent, so nothing is owed, and the first request signs for the same total.
+      await scheme.createPaymentPayload(version, requirements);
+    },
+    async readTab(url) {
+      const { requirements } = await offerAt(url);
+      const channelId = computeChannelId(scheme.buildChannelConfig(requirements), requirements.network);
+      const [deposited, claimed] = await readChannelBalanceAndTotalClaimed(signer, channelId);
+      // The chain is the authority on the balance and on what was claimed. What the buyer has signed
+      // for is only ever raised: the chain cannot know about vouchers the seller has not claimed yet.
+      const key = channelId.toLowerCase();
+      const known = await storage.get(key);
+      const signedFor = BigInt(known?.chargedCumulativeAmount ?? "0");
+      await storage.set(key, {
+        ...known,
+        balance: deposited.toString(),
+        totalClaimed: claimed.toString(),
+        chargedCumulativeAmount: (signedFor > claimed ? signedFor : claimed).toString(),
+      });
+      return { channelId, deposited, claimed };
+    },
     closeTab: (url, amount) =>
-      scheme.refund(url, amount === undefined ? undefined : { amount: amount.toString() }),
+      scheme.refund(url, amount === undefined ? { fetch: send } : { amount: amount.toString(), fetch: send }),
     scheme,
     client,
   };
