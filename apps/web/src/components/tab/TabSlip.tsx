@@ -69,7 +69,11 @@ export function TabSlip({ state, token, currency }: { state: TabState; token: Pa
                   </div>
                 ) : null}
                 {state.lines.map((line) => (
-                  <div className="slip-line" key={line.n} title={`Signed: ${line.signature.slice(0, 20)}…`}>
+                  <div
+                    className="slip-line"
+                    key={line.n}
+                    title={line.signature ? `Signed: ${line.signature.slice(0, 20)}…` : undefined}
+                  >
                     <span className="n">{String(line.n).padStart(2, "0")}</span>
                     <span>{line.item}</span>
                     <span>{formatUsdt(line.price, 2)}</span>

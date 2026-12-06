@@ -30,6 +30,36 @@ export function noticeText(code: NoticeCode, state: TabState): { title: string; 
         title: `No live ${currency.word} rate right now, so nothing was paid out.`,
         body: "Textile could not price it. The earnings stay on the tab, safe, until you pay again.",
       };
+    case "wallet_refused":
+      return {
+        title: "Nothing was sent.",
+        body: "You declined in your wallet, so no money moved. Open the tab again whenever you like.",
+      };
+    case "open_failed":
+      return {
+        title: "The tab did not open.",
+        body: "Celo shows no deposit on the tab, so your money has not moved. Try again. If your wallet shows one still on its way, wait a minute and reload this page: the tab will be here.",
+      };
+    case "request_failed":
+      return {
+        title: "A request did not go through.",
+        body: "Nothing was charged for it. What the agent already bought is still on the tab. Try again.",
+      };
+    case "settle_failed":
+      return {
+        title: "The seller's agent could not be reached.",
+        body: `The ${owed} is still owed on the tab and your deposit is safe. Try again in a moment.`,
+      };
+    case "held":
+      return {
+        title: "Claimed, and waiting for a naira price.",
+        body: "The agent took what the seller was owed, but Textile gave no quote just now. It sells the dollars on its next run. You can close the tab.",
+      };
+    case "close_failed":
+      return {
+        title: "The refund did not go through.",
+        body: "Your money is still on the tab and still yours. Try closing again in a moment.",
+      };
     case "pay_first":
       return {
         title: "Pay the seller before closing.",

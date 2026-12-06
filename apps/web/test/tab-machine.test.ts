@@ -249,3 +249,109 @@ describe("spotlight", () => {
     expect(spotlight(closing)).toBe("agent");
   });
 });
+
+describe("a tab with real money", () => {
+  const real: TabAction = { type: "mode", mode: "real", deposit: 1_200_000n };
+  const funded: TabAction[] = [real, { type: "wallet", balance: 3_000_000n }];
+  const hash = (digit: string) => `0x${digit.repeat(64)}`;
+  const opened: TabAction[] = [...funded, { type: "open" }, { type: "opened", hash: hash("1") }];
+  const spent: TabAction[] = [...opened, ...work(600_000n, 500_000n)];
+
+  it("starts with an empty wallet until one is connected, and the deposit the seller's menu needs", () => {
+    const state = run([real]);
+    expect(state.mode).toBe("real");
+    expect(state.wallet).toBe(0n);
+    expect(state.deposit).toBe(1_200_000n);
+    expect(state.receipts).toEqual([]);
+  });
+
+  it("shows what the connected wallet really holds", () => {
+    expect(run(funded).wallet).toBe(3_000_000n);
+  });
+
+  it("only changes mode while no tab is open", () => {
+    const state = run([...opened, { type: "mode", mode: "practice" }]);
+    expect(state.mode).toBe("real");
+    expect(state.phase).toBe("open");
+  });
+
+  it("goes back to the practice wallet and deposit", () => {
+    const state = run([...funded, { type: "mode", mode: "practice" }]);
+    expect(state).toEqual(initialTab);
+  });
+
+  it("keeps the mode, the wallet and the deposit when a token is chosen or a tab is opened again", () => {
+    const state = run([...funded, { type: "choose_pay_in", token: "USDT" }, { type: "open" }]);
+    expect(state.mode).toBe("real");
+    expect(state.wallet).toBe(3_000_000n);
+    expect(state.deposit).toBe(1_200_000n);
+  });
+
+  it("records the deposit transaction", () => {
+    const state = run(opened);
+    expect(state.wallet).toBe(1_800_000n);
+    expect(state.receipts).toEqual([{ step: "deposit", hash: hash("1") }]);
+  });
+
+  it("goes back to the start when the wallet refuses the deposit", () => {
+    const state = run([...funded, { type: "open" }, { type: "open_failed", code: "wallet_refused" }]);
+    expect(state.phase).toBe("idle");
+    expect(state.wallet).toBe(3_000_000n);
+    expect(state.notice).toEqual({ tone: "info", code: "wallet_refused" });
+  });
+
+  it("stops working when a request fails, keeping what was already bought", () => {
+    const state = run([...opened, { type: "work" }, request(50_000n), { type: "work_failed" }]);
+    expect(state.phase).toBe("open");
+    expect(state.owed).toBe(50_000n);
+    expect(state.notice).toEqual({ tone: "error", code: "request_failed" });
+  });
+
+  it("counts the transactions the agent really sent, and lists them", () => {
+    const sent = [
+      { step: "claim" as const, hash: hash("2") },
+      { step: "collect" as const, hash: hash("3") },
+      { step: "payout" as const, hash: hash("4") },
+    ];
+    const state = run([...spent, { type: "pay" }, { ...paid, sent }]);
+    expect(state.transactions.seller).toBe(3);
+    expect(state.receipts.map((receipt) => receipt.step)).toEqual(["deposit", "claim", "collect", "payout"]);
+    expect(state.received).toBe(1_595_000_000n);
+  });
+
+  it("marks the tab claimed when the dollars are held for a later payout", () => {
+    const sent = [{ step: "claim" as const, hash: hash("2") }];
+    const state = run([...spent, { type: "pay" }, { type: "pay_held", sent }]);
+    expect(state.phase).toBe("open");
+    expect(unpaid(state)).toBe(0n);
+    expect(state.received).toBe(0n);
+    expect(state.notice).toEqual({ tone: "info", code: "held" });
+    expect(stageOf(state)).toBe("close");
+  });
+
+  it("leaves the earnings on the tab when the settlement could not be reached", () => {
+    const state = run([...spent, { type: "pay" }, { type: "pay_failed", code: "settle_failed" }]);
+    expect(unpaid(state)).toBe(1_100_000n);
+    expect(state.notice).toEqual({ tone: "error", code: "settle_failed" });
+  });
+
+  it("records the refund and leaves the wallet to be read from the chain", () => {
+    const state = run([
+      ...spent,
+      { type: "pay" },
+      paid,
+      { type: "close" },
+      { type: "closed", hash: hash("5") },
+    ]);
+    expect(state.phase).toBe("closed");
+    expect(state.refunded).toBe(100_000n);
+    expect(state.wallet).toBe(1_900_000n);
+    expect(state.receipts.at(-1)).toEqual({ step: "refund", hash: hash("5") });
+  });
+
+  it("stays open when the refund could not be sent", () => {
+    const state = run([...spent, { type: "pay" }, paid, { type: "close" }, { type: "close_failed" }]);
+    expect(state.phase).toBe("open");
+    expect(state.notice).toEqual({ tone: "error", code: "close_failed" });
+  });
+});

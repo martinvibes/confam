@@ -4,7 +4,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import type { PayOutId } from "@/lib/currencies";
 import type { Rate } from "@/lib/rate";
 
-interface LiveRate {
+export interface LiveRate {
   /** cNGN base units per 1.000000 USD₮. */
   cngnPerUsdt: bigint;
   /** Base units of each payout token per 1.000000 USD₮. Missing when Textile has no price for it. */

@@ -9,12 +9,25 @@ import { Amount, hundredths } from "./Amount";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+interface AgentWalletProps {
+  state: TabState;
+  token: PayIn;
+  /** With real money: the connected wallet's address, or "nobody" until one is connected. */
+  owner?: string;
+}
+
 /** The buyer: an agent with dollars. It sends one transaction, to open the tab. */
-export function AgentWallet({ state, token }: { state: TabState; token: PayIn }) {
+export function AgentWallet({ state, token, owner }: AgentWalletProps) {
   const sent = state.transactions.buyer;
-  let line = `Ready to open a tab with a seller it has never met.`;
+  const mine = owner !== undefined;
+  const connected = mine && owner !== "nobody";
+  let line = mine
+    ? connected
+      ? "Read from Celo just now. The agent spends from it only through the tab."
+      : "Connect a wallet to see what it holds on Celo."
+    : "Ready to open a tab with a seller it has never met.";
   if (isOpen(state))
-    line = `${formatUsdt(state.deposit - state.owed, 2)} ${token.id} of its money is still on the tab.`;
+    line = `${formatUsdt(state.deposit - state.owed, 2)} ${token.id} of ${mine ? "your" : "its"} money is still on the tab.`;
   if (state.phase === "closed") {
     line = `${formatUsdt(state.refunded ?? 0n, 2)} ${token.id} came back when the tab closed.`;
   }
@@ -26,8 +39,8 @@ export function AgentWallet({ state, token }: { state: TabState; token: PayIn })
           <Bot size={20} aria-hidden="true" />
         </span>
         <div>
-          <b>The agent's wallet</b>
-          <small>Buys by the request</small>
+          <b>{mine ? "Your wallet" : "The agent's wallet"}</b>
+          <small>{connected ? `${owner.slice(0, 6)}…${owner.slice(-4)}` : "Buys by the request"}</small>
         </div>
       </div>
       <div className="wallet-amount">
@@ -36,7 +49,9 @@ export function AgentWallet({ state, token }: { state: TabState; token: PayIn })
       </div>
       <p>{line}</p>
       <span className="wallet-foot">
-        {sent === 0 ? "No transactions sent" : `${count(sent, "transaction", "transactions")} sent`}
+        {sent === 0
+          ? "No transactions sent"
+          : `${mine ? count(sent, "deposit", "deposits") : count(sent, "transaction", "transactions")} sent`}
       </span>
     </div>
   );

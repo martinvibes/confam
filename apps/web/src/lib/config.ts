@@ -5,6 +5,14 @@ export const DESIGN_URL = `${REPO_URL}/blob/main/docs/design.md`;
 export const X402_SPEC_URL =
   "https://github.com/x402-foundation/x402/blob/main/specs/schemes/batch-settlement/scheme_batch_settlement_evm.md";
 
+/**
+ * The hosted demo seller: a paid API on Confam tabs, with the settlement agent that pays it out. A
+ * tab with real money on the page is a tab with this seller. It is public, so it is fine in the bundle.
+ */
+export const SELLER_URL = (
+  process.env.NEXT_PUBLIC_SELLER_URL ?? "https://confam-seller-production.up.railway.app"
+).replace(/\/$/, "");
+
 /** Third-party contracts on Celo mainnet (chain 42220). */
 export const CELO = {
   chainId: 42220,

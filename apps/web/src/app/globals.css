@@ -532,6 +532,212 @@
     margin-top: 44px;
   }
 
+  /* Practice or real money: one switch, above everything it changes */
+  .mode-switch {
+    align-self: flex-start;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 16px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface-2);
+  }
+  .mode-switch button {
+    display: grid;
+    gap: 1px;
+    justify-items: start;
+    padding: 9px 18px 10px;
+    border-radius: 11px;
+    border: 1.5px solid transparent;
+    color: var(--ink-soft);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background 200ms ease,
+      color 200ms ease,
+      border-color 200ms ease,
+      box-shadow 150ms ease;
+  }
+  .mode-switch b {
+    font-size: 0.95rem;
+    font-weight: 650;
+  }
+  .mode-switch small {
+    font-size: 0.76rem;
+    opacity: 0.75;
+    white-space: nowrap;
+  }
+  .mode-switch button:not(:disabled):not([aria-checked="true"]):hover {
+    color: var(--ink);
+    background: var(--surface);
+  }
+  .mode-switch button[aria-checked="true"] {
+    background: var(--gold);
+    color: var(--on-gold);
+    border-color: var(--hard);
+    box-shadow: 3px 3px 0 var(--hard);
+  }
+  .mode-switch button:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+  }
+  @media (width < 30rem) {
+    .mode-switch {
+      align-self: stretch;
+    }
+    .mode-switch button {
+      padding-inline: 12px;
+    }
+  }
+
+  /* What real money will do, said before any wallet is asked */
+  .real-bar {
+    display: grid;
+    gap: 14px;
+    padding: 18px 20px;
+    border-radius: 16px;
+    border: 1.5px solid color-mix(in srgb, var(--gold-3) 55%, transparent);
+    background: color-mix(in srgb, var(--gold) 6%, var(--surface));
+    animation: rise 260ms var(--ease) both;
+  }
+  .real-terms {
+    display: grid;
+    gap: 12px;
+    align-items: center;
+    @media (width >= 62rem) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 28px;
+    }
+  }
+  .real-terms p {
+    max-width: 78ch;
+    font-size: 0.95rem;
+    color: var(--ink-soft);
+  }
+  .real-terms b {
+    color: var(--ink);
+  }
+  .real-account {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    font-size: 0.88rem;
+  }
+  .text-btn {
+    color: var(--ink-mute);
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 4px;
+    transition:
+      color 200ms ease,
+      text-decoration-color 200ms ease;
+  }
+  .text-btn:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+  .real-problem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--gold-3) 30%, transparent);
+    font-size: 0.93rem;
+  }
+  .real-problem > svg {
+    flex: none;
+    color: var(--gold);
+  }
+  .real-problem p {
+    flex: 1 1 28ch;
+    color: var(--ink-soft);
+  }
+  .real-problem b {
+    color: var(--ink);
+  }
+  .real-problem .btn {
+    height: 40px;
+    padding-inline: 16px;
+    font-size: 0.9rem;
+  }
+  .real-hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.86rem;
+    color: var(--ink-mute);
+  }
+  .real-hint svg {
+    flex: none;
+    margin-top: 2px;
+  }
+
+  /* Every transaction a real tab sent */
+  .receipts {
+    display: grid;
+    gap: 12px;
+    padding: 18px 20px;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    animation: rise 260ms var(--ease) both;
+  }
+  .receipts h3 {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink-mute);
+  }
+  .receipts ol {
+    display: grid;
+  }
+  .receipts li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 16px;
+    padding: 10px 0;
+    font-size: 0.92rem;
+    animation: rise 260ms var(--ease) both;
+    @media (width >= 48rem) {
+      grid-template-columns: minmax(0, 1fr) 9.5rem auto;
+      align-items: baseline;
+    }
+  }
+  .receipts li + li {
+    border-top: 1px solid var(--line);
+  }
+  .receipt-what {
+    color: var(--ink);
+  }
+  .receipt-by {
+    grid-row: 2;
+    font-size: 0.8rem;
+    color: var(--ink-mute);
+    @media (width >= 48rem) {
+      grid-row: auto;
+      font-size: 0.84rem;
+    }
+  }
+  .receipts .link {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.84rem;
+    @media (width >= 48rem) {
+      grid-row: auto;
+      grid-column: auto;
+    }
+  }
+
   /* Choosing the two sides */
   .sides {
     display: grid;

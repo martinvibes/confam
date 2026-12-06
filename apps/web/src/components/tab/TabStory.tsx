@@ -1,14 +1,15 @@
 "use client";
 
-import { Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { Info, LoaderCircle, TriangleAlert, Wallet, X } from "lucide-react";
 import { useEffect, useReducer, useRef } from "react";
 import { PAY_IN, PAY_OUT, type PayInId, type PayOutId, payIn, payOut } from "@/lib/currencies";
 import { noticeText } from "@/lib/messages";
-import { formatLocal, formatUsdt, localFor } from "@/lib/money";
-import { livePrice } from "@/lib/rate";
+import { formatLocal, formatUsdt } from "@/lib/money";
+import { costOf, ordersFrom } from "@/lib/real/plan";
 import {
   initialTab,
   MINIMUM_PAYOUT,
+  type Mode,
   remaining,
   spotlight,
   stageOf,
@@ -16,27 +17,19 @@ import {
   tabReducer,
   unpaid,
 } from "@/lib/tab-machine";
-import { signVoucher } from "@/lib/voucher";
-import { fetchRate, useRate } from "../RateProvider";
+import { useRate } from "../RateProvider";
 import { useToast } from "../Toasts";
 import { bringIntoView } from "./bring-into-view";
+import { ModeSwitch } from "./ModeSwitch";
 import { Picker } from "./Picker";
+import { RealBar } from "./RealBar";
+import { Receipts } from "./Receipts";
 import { Route } from "./Route";
 import { Steps } from "./Steps";
 import { TabSlip } from "./TabSlip";
+import { BURST, usePractice } from "./usePractice";
+import { useReal } from "./useReal";
 import { AgentWallet, SellerWallet } from "./Wallets";
-
-/** What the example seller charges per request, in dollar base units. */
-const MENU = [
-  { item: "Exchange rate, right now", price: 50_000n },
-  { item: "Fuel prices, today", price: 100_000n },
-  { item: "Market prices, 12 cities", price: 150_000n },
-  { item: "Rate history, 30 days", price: 250_000n },
-] as const;
-/** How many requests the agent makes each time it is set to work. */
-const BURST = 8;
-/** How long a payout waits for a fresh rate before using the live one already on the page. */
-const FRESH_RATE_MS = 2_500;
 
 const PAY_IN_OPTIONS = PAY_IN.map((token) => ({ id: token.id, mark: "$", label: token.id }));
 const PAY_OUT_OPTIONS = PAY_OUT.map((currency) => ({
@@ -46,7 +39,10 @@ const PAY_OUT_OPTIONS = PAY_OUT.map((currency) => ({
   detail: currency.id,
 }));
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The hosted demo seller takes the two dollars it has a route for, and is paid in naira. */
+const REAL_PAY_IN = PAY_IN_OPTIONS.filter((option) => option.id !== "USAT");
+const REAL_PAY_OUT = PAY_OUT_OPTIONS.filter((option) => option.id === "cNGN");
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function TabStory() {
@@ -55,10 +51,15 @@ export function TabStory() {
   const notify = useToast();
   const latest = useRef(state);
   latest.current = state;
-  const held = useRef(rate);
-  held.current = rate;
   const stageRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
+
+  // The same tab, run two ways: in the page, or with the visitor's own dollars on mainnet.
+  usePractice(state, dispatch, latest, rate, notify);
+  const real = useReal(state, dispatch, latest, notify);
+  const isReal = state.mode === "real";
+  const working = state.phase === "working";
+  const paying = state.phase === "paying";
 
   const token = payIn(state.payIn);
   const currency = payOut(state.payOut);
@@ -68,104 +69,11 @@ export function TabStory() {
     const { whole, cents } = formatLocal(amount, currency.decimals);
     return `${currency.sign}${whole}.${cents}`;
   };
-
-  // Opening a tab is one transaction from the agent's wallet.
-  useEffect(() => {
-    if (state.phase !== "opening") return;
-    const timer = setTimeout(() => {
-      dispatch({ type: "opened" });
-      const now = latest.current;
-      notify(
-        "success",
-        "Tab opened.",
-        `${formatUsdt(now.deposit, 2)} ${now.payIn} is on it. The agent can start buying.`,
-      );
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [state.phase, notify]);
-
-  // Working: the agent makes a handful of requests, signing a real voucher for each new total.
-  const working = state.phase === "working";
-  useEffect(() => {
-    if (!working) return;
-    let cancelled = false;
-    (async () => {
-      for (let made = 0; made < BURST && !cancelled; made++) {
-        await wait(150 + Math.random() * 90);
-        const current = latest.current;
-        if (cancelled || current.phase !== "working") return;
-        const { item, price } = MENU[current.count % MENU.length] ?? MENU[0];
-        const signature = await signVoucher(current.owed + price);
-        if (cancelled) return;
-        dispatch({ type: "request", item, price, signature });
-      }
-      if (!cancelled) dispatch({ type: "rest" });
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [working]);
-
-  // Paying: the seller's agent claims what is owed, swaps it if it has to, and sells it on Textile.
-  const paying = state.phase === "paying";
-  useEffect(() => {
-    if (!paying) return;
-    let cancelled = false;
-    (async () => {
-      const tab = latest.current;
-      const target = payOut(tab.payOut);
-      await wait(950);
-      if (cancelled) return;
-      if (!payIn(tab.payIn).bridge) {
-        dispatch({ type: "step", step: "swap" });
-        await wait(950);
-        if (cancelled) return;
-      }
-      dispatch({ type: "step", step: "sell" });
-      try {
-        const [fresh] = await Promise.all([fetchRate(FRESH_RATE_MS).catch(() => undefined), wait(1100)]);
-        if (cancelled) return;
-        const price = livePrice(target.id, fresh, held.current);
-        if (!price) throw new Error("no live rate");
-        const due = unpaid(latest.current);
-        const received = localFor(due, price);
-        dispatch({ type: "paid", local: received, perDollar: price });
-        const { whole, cents } = formatLocal(received, target.decimals);
-        const each = formatLocal(price, target.decimals);
-        notify(
-          "success",
-          `Paid ${target.sign}${whole}.${cents} to the seller.`,
-          `${formatUsdt(due, 2)} ${tab.payIn} at ${target.sign}${each.whole}.${each.cents} per dollar.`,
-        );
-      } catch {
-        if (cancelled) return;
-        dispatch({ type: "pay_failed" });
-        notify(
-          "error",
-          "Nothing was paid out.",
-          `There is no live ${target.word} rate right now. The earnings stay on the tab.`,
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [paying, notify]);
-
-  // Closing sends back what the agent did not spend.
-  useEffect(() => {
-    if (state.phase !== "closing") return;
-    const timer = setTimeout(() => {
-      const before = latest.current;
-      dispatch({ type: "closed" });
-      notify(
-        "success",
-        "Tab closed.",
-        `${formatUsdt(remaining(before), 2)} ${before.payIn} went back to the agent's wallet.`,
-      );
-    }, 1100);
-    return () => clearTimeout(timer);
-  }, [state.phase, notify]);
+  const menu =
+    real.seller.status === "ready" || real.seller.status === "resting" ? real.seller.info.menu : [];
+  /** What the first burst of a real tab costs. Until the menu is read, all of the deposit but the spare. */
+  const spend = menu.length > 0 ? costOf(ordersFrom(menu, 0, BURST)) : state.deposit - 100_000n;
+  const setMode = (mode: Mode) => (mode === "real" ? real.enter() : dispatch({ type: "mode", mode }));
 
   // On a phone the three parts stack, so the one that is changing is brought into view.
   const part = spotlight(state);
@@ -193,18 +101,20 @@ export function TabStory() {
   const rightFlow = paying && state.step === "sell" ? "forward" : undefined;
 
   return (
-    <div className="tab-story">
+    <div className="tab-story" data-mode={state.mode}>
+      <ModeSwitch mode={state.mode} locked={locked} onChange={setMode} />
+
       <div className="sides">
         <Picker<PayInId>
-          label="The agent pays in"
-          options={PAY_IN_OPTIONS}
+          label={isReal ? "You pay in" : "The agent pays in"}
+          options={isReal ? REAL_PAY_IN : PAY_IN_OPTIONS}
           value={state.payIn}
           locked={locked}
           onChange={(id) => dispatch({ type: "choose_pay_in", token: id })}
         />
         <Picker<PayOutId>
           label="The seller is paid in"
-          options={PAY_OUT_OPTIONS}
+          options={isReal ? REAL_PAY_OUT : PAY_OUT_OPTIONS}
           value={state.payOut}
           locked={locked}
           align="end"
@@ -212,8 +122,10 @@ export function TabStory() {
         />
       </div>
 
+      {isReal ? <RealBar state={state} real={real} spend={spend} /> : null}
+
       <div className="stage" ref={stageRef}>
-        <AgentWallet state={state} token={token} />
+        <AgentWallet state={state} token={token} owner={isReal ? (real.account ?? "nobody") : undefined} />
         <div className="wire" data-flow={leftFlow} aria-hidden="true">
           <i key={leftFlow === "sign" ? state.count : leftFlow} />
         </div>
@@ -256,7 +168,14 @@ export function TabStory() {
 
         <div className="tab-action">
           <p className="tab-hint" aria-live="polite">
-            {hint(state, { usd, local, word: currency.word, swapped: !token.bridge, token: token.id })}
+            {hint(state, {
+              usd,
+              local,
+              word: currency.word,
+              swapped: !token.bridge,
+              token: token.id,
+              connected: Boolean(real.account),
+            })}
           </p>
           <div className="actions">
             {canWork && (stage === "pay" || stage === "close") ? (
@@ -266,16 +185,36 @@ export function TabStory() {
               </button>
             ) : null}
 
-            {stage === "open" || stage === "done" ? (
+            {(stage === "open" || stage === "done") && isReal && !real.account ? (
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={state.phase === "opening"}
+                disabled={real.connecting}
+                onClick={real.connect}
+              >
+                {real.connecting ? (
+                  <>
+                    <LoaderCircle size={17} className="animate-spin" aria-hidden="true" /> Connecting
+                  </>
+                ) : (
+                  <>
+                    <Wallet size={17} aria-hidden="true" /> Connect a wallet
+                  </>
+                )}
+              </button>
+            ) : null}
+
+            {(stage === "open" || stage === "done") && !(isReal && !real.account) ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={state.phase === "opening" || (isReal && !real.canOpen)}
                 onClick={() => dispatch({ type: "open" })}
               >
                 {state.phase === "opening" ? (
                   <>
-                    <LoaderCircle size={17} className="animate-spin" aria-hidden="true" /> Opening
+                    <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
+                    {isReal ? "Confirm in your wallet" : "Opening"}
                   </>
                 ) : stage === "done" ? (
                   "Open another tab"
@@ -339,9 +278,12 @@ export function TabStory() {
         </div>
       </div>
 
+      {isReal ? <Receipts receipts={state.receipts} /> : null}
+
       <p className="tab-note">
-        This tab runs in your browser. The rate is live from Textile FX and each request signs a real voucher,
-        but no money moves here. The one below moved real money.
+        {isReal
+          ? "The seller here is Confam's own demo seller, so what the agent spends is paid to us, as naira. Your deposit sits in x402's settlement contract, never with us, and only what you sign for can be claimed."
+          : "This tab runs in your browser. The rate is live from Textile FX and each request signs a real voucher, but no money moves here. Switch to real money to run it on Celo with your own wallet."}
       </p>
     </div>
   );
@@ -353,10 +295,42 @@ interface HintWords {
   word: string;
   token: string;
   swapped: boolean;
+  /** With real money: whether a wallet is connected. */
+  connected: boolean;
+}
+
+/** What is different to say when the money is real: a wallet asks, a chain takes time. */
+function realHint(state: TabState, { usd, token, swapped, connected }: HintWords): string | undefined {
+  const due = unpaid(state);
+  switch (state.phase) {
+    case "idle":
+      return connected
+        ? `Your wallet puts ${usd(state.deposit)} on a tab with the seller. It asks twice: to allow the amount, then to send it. After that you send nothing else.`
+        : "Connect a wallet to open a tab with your own dollars. Nothing is asked of it until you press open.";
+    case "opening":
+      return `Confirm the two requests in your wallet. After that the deposit takes a few seconds to settle on Celo.`;
+    case "working":
+      return `The agent is buying live exchange rates from the seller. ${plural(state.count, "request", "requests")} paid so far, each with a signature made in this browser and none with a transaction.`;
+    case "paying":
+      if (state.step === "claim")
+        return `The seller's agent is claiming ${usd(due)} from the tab on Celo. A full payout takes a few transactions and about a quarter of a minute.`;
+      if (state.step === "swap")
+        return `Swapping ${token} to USDT in a Uniswap pool, inside the seller's account.`;
+      return "Selling the USDT for naira on Textile FX and sending it to the seller. Almost there.";
+    case "closing":
+      return `The seller's agent is sending the ${usd(remaining(state))} you did not spend back to your wallet.`;
+    case "closed":
+      return `Done, on mainnet. Your wallet made one deposit and paid for ${plural(state.count, "request", "requests")} with signatures. The links below show every transaction${swapped ? ", the swap included" : ""}.`;
+    case "open":
+      return undefined;
+  }
 }
 
 /** One or two plain sentences about what the next press does, or what is happening now. */
-function hint(state: TabState, { usd, local, word, token, swapped }: HintWords): string {
+function hint(state: TabState, words: HintWords): string {
+  const { usd, local, word, token, swapped } = words;
+  const said = state.mode === "real" ? realHint(state, words) : undefined;
+  if (said) return said;
   const due = unpaid(state);
   const requests = plural(state.count, "request", "requests");
   switch (state.phase) {
@@ -387,5 +361,6 @@ function hint(state: TabState, { usd, local, word, token, swapped }: HintWords):
   if (due > 0n) {
     return `The seller is owed ${usd(due)}. Textile converts from ${usd(MINIMUM_PAYOUT)} up, so let the agent work a little more.`;
   }
-  return `The seller has been paid ${local(state.received)}. Close the tab and the ${usd(remaining(state))} the agent did not spend goes back to its wallet.`;
+  const wallet = state.mode === "real" ? "your wallet" : "its wallet";
+  return `The seller has been paid ${local(state.received)}. Close the tab and the ${usd(remaining(state))} the agent did not spend goes back to ${wallet}.`;
 }

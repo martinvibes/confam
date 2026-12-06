@@ -193,7 +193,7 @@ export default function Home() {
               </li>
               <li>
                 <span>Contracts and kit, independently reviewed twice</span>
-                <span className="chip chip-ok">132 tests</span>
+                <span className="chip chip-ok">146 tests</span>
               </li>
               <li>
                 <span>Job escrow</span>
