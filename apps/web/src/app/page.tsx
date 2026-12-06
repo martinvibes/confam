@@ -8,6 +8,8 @@ import { TabStory } from "@/components/tab/TabStory";
 import { CELO, explorerAddress, explorerTransaction, REPO_URL } from "@/lib/config";
 import { DEPLOYMENT } from "@/lib/mainnet";
 
+const INSTALL_SNIPPET = `pnpm add "github:martinvibes/confam#path:/packages/sdk" viem`;
+
 const BUYER_SNIPPET = `import { createBuyer, viemDepositSender } from "@confam/sdk";
 
 const buyer = createBuyer({
@@ -182,8 +184,14 @@ export default function Home() {
                 <span className="chip chip-ok">Live</span>
               </li>
               <li>
-                <span>Paid in USDC, paid out in naira through Textile</span>
+                <span>Paid in USDC and USDT, paid out in naira through Textile</span>
                 <span className="chip chip-ok">Done for real</span>
+              </li>
+              <li>
+                <a className="link" href="#tabs">
+                  A hosted seller you can pay from this page
+                </a>
+                <span className="chip chip-ok">Live</span>
               </li>
               <li>
                 <a className="link" href={explorerTransaction(DEPLOYMENT.agentRegistration)}>
@@ -208,14 +216,25 @@ export default function Home() {
           </Reveal>
 
           <Reveal delay={120}>
-            <div className="code">
-              <div className="code-top">
-                <span>buyer.ts</span>
-                <CopyButton text={BUYER_SNIPPET} what="code" />
+            <div className="code-stack">
+              <div className="code">
+                <div className="code-top">
+                  <span>Install the kit</span>
+                  <CopyButton text={INSTALL_SNIPPET} what="command" />
+                </div>
+                <pre>
+                  <code>{INSTALL_SNIPPET}</code>
+                </pre>
               </div>
-              <pre>
-                <code>{BUYER_SNIPPET}</code>
-              </pre>
+              <div className="code">
+                <div className="code-top">
+                  <span>buyer.ts</span>
+                  <CopyButton text={BUYER_SNIPPET} what="code" />
+                </div>
+                <pre>
+                  <code>{BUYER_SNIPPET}</code>
+                </pre>
+              </div>
             </div>
           </Reveal>
         </div>

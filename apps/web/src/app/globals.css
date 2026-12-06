@@ -1678,6 +1678,11 @@
     border-bottom: 1px solid var(--line);
     font-size: 0.95rem;
   }
+  .code-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
   .code {
     position: relative;
     background: var(--hard);
