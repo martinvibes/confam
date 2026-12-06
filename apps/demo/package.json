@@ -7,7 +7,9 @@
   "type": "module",
   "scripts": {
     "tab": "tsx --env-file=../../.env src/run-tab.ts",
+    "buy": "tsx --env-file=../../.env src/buy.ts",
     "settle": "tsx --env-file=../../.env src/settle.ts",
+    "recycle": "tsx --env-file=../../.env src/recycle.ts",
     "register": "tsx --env-file=../../.env src/register-agent.ts",
     "typecheck": "tsc --noEmit"
   },

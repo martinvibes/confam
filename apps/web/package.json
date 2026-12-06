@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@confam/sdk": "workspace:*",
     "lucide-react": "^1.87.0",
     "next": "15.5.29",
     "react": "19.1.10",

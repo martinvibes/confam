@@ -1,0 +1,30 @@
+{
+  "name": "@confam/seller",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The hosted demo seller: a paid API on x402 tabs, with the settlement agent that pays it out in naira.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx --env-file=../../.env src/main.ts",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/seller.mjs --log-level=warning --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\"",
+    "start": "node dist/seller.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@confam/sdk": "workspace:*",
+    "@hono/node-server": "^2.1.11",
+    "@x402/evm": "2.33.0",
+    "@x402/hono": "2.33.0",
+    "hono": "^4.13.23",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

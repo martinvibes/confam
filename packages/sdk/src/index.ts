@@ -1,6 +1,7 @@
 export * from "./abis";
 export * from "./attribution";
 export * from "./buyer";
+export * from "./cached";
 export * from "./celo";
 export * from "./eoa";
 export * from "./facilitator";

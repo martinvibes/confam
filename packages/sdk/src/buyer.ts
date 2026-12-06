@@ -96,6 +96,12 @@ export interface ViemDepositSenderOptions {
   publicClient: PublicClient;
   /** ERC-8021 attribution suffix appended to both transactions. */
   dataSuffix?: Hex;
+  /**
+   * How many blocks deep the deposit must be before it is reported. A seller checks the deposit
+   * through its own connection to the chain, which can be a few blocks behind the buyer's, and a
+   * voucher that arrives before the seller can see the deposit is refused. Defaults to 1.
+   */
+  confirmations?: number;
 }
 
 /** A `DepositSender` for an externally owned account: one approve transaction, one deposit transaction. */
@@ -103,13 +109,16 @@ export function viemDepositSender({
   walletClient,
   publicClient,
   dataSuffix,
+  confirmations,
 }: ViemDepositSenderOptions): DepositSender {
   const account = walletClient.account;
   if (!account) throw new Error("The wallet client needs an account to send deposits");
   const chain = walletClient.chain;
 
-  const confirm = async (hash: Hash, what: string) => {
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  const confirm = async (hash: Hash, what: string, depth?: number) => {
+    const receipt = await publicClient.waitForTransactionReceipt(
+      depth === undefined ? { hash } : { hash, confirmations: depth },
+    );
     if (receipt.status !== "success") throw new Error(`${what} transaction ${hash} reverted`);
   };
 
@@ -156,7 +165,7 @@ export function viemDepositSender({
         args: [config, amount],
         dataSuffix,
       });
-      await confirm(hash, "deposit");
+      await confirm(hash, "deposit", confirmations);
       return hash;
     },
   };

@@ -5,8 +5,8 @@
  * limit, where the Next server does not.
  */
 import { fileURLToPath } from "node:url";
+import { cached } from "@confam/sdk/cached";
 import { getRate } from "../src/lib/rate";
-import { cached } from "./cached";
 import { createSiteServer } from "./site-server";
 
 /** Textile allows 60 previews a minute from one address, and a reading takes one per currency. */

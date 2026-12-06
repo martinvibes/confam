@@ -32,3 +32,6 @@ reports/
 
 # Foundry writes a timestamped copy of each broadcast next to run-latest.json.
 contracts/broadcast/**/run-1*.json
+
+# Open tabs kept by the hosted seller when run locally
+.data/
