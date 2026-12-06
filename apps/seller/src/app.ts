@@ -27,8 +27,16 @@ export interface AppOptions {
   limits: { settle: RateLimiter; requests: RateLimiter };
 }
 
-/** x402's headers. A browser on another origin can only send and read them if CORS names them. */
-const PAYMENT_REQUEST_HEADERS = ["PAYMENT-SIGNATURE", "X-PAYMENT", "Content-Type"];
+/**
+ * x402's headers. A browser on another origin can only send and read them if CORS names them. The
+ * official client also sends `Access-Control-Expose-Headers` on every paid request, so it is allowed too.
+ */
+const PAYMENT_REQUEST_HEADERS = [
+  "PAYMENT-SIGNATURE",
+  "X-PAYMENT",
+  "Access-Control-Expose-Headers",
+  "Content-Type",
+];
 const PAYMENT_RESPONSE_HEADERS = ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE", "X-PAYMENT-RESPONSE"];
 
 /** The address a request came from. The host's proxy puts the caller first in `x-forwarded-for`. */

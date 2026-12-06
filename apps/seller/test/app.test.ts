@@ -50,6 +50,19 @@ test("lets the site's browser send the payment header", async () => {
   expect(response.headers.get("access-control-allow-headers")?.toLowerCase()).toContain("payment-signature");
 });
 
+test("lets through the header the x402 client adds to every paid request", async () => {
+  const response = await app().request("/tab/usdc/naira", {
+    method: "OPTIONS",
+    headers: {
+      origin: SITE,
+      "access-control-request-method": "GET",
+      "access-control-request-headers": "access-control-expose-headers,payment-signature",
+    },
+  });
+  const allowed = response.headers.get("access-control-allow-headers")?.toLowerCase() ?? "";
+  expect(allowed).toContain("access-control-expose-headers");
+});
+
 test("lets the site's browser read the offer on a 402", async () => {
   const response = await app({ paid: demandsPayment }).request("/tab/usdc/naira", {
     headers: { origin: SITE },
