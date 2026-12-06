@@ -15,6 +15,11 @@ import { deploymentsPath, operator, publicClient, RPC, record, TAG, walletFor } 
 
 const REPOSITORY = "https://github.com/martinvibes/confam";
 const PUBLISHED = "https://raw.githubusercontent.com/martinvibes/confam/main/apps/web/public";
+/** Where the agent's seller takes x402 payments. Its `/info` says what it sells and in which tokens. */
+const SELLER = (process.env.SELLER_URL ?? "https://confam-seller-production.up.railway.app").replace(
+  /\/$/,
+  "",
+);
 const REGISTRATION_FILE = fileURLToPath(
   new URL("../../web/public/.well-known/agent-registration.json", import.meta.url),
 );
@@ -95,6 +100,7 @@ async function main() {
     image: `${PUBLISHED}/agent.png`,
     services: [
       { name: "web", endpoint: site ?? REPOSITORY },
+      { name: "x402", endpoint: `${SELLER}/info` },
       ...(site ? [{ name: "source", endpoint: REPOSITORY }] : []),
     ],
     agentId: id,

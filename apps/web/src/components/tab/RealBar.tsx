@@ -68,8 +68,8 @@ export function RealBar({ state, real, spend }: { state: TabState; real: Real; s
 
       {!real.account && !problem ? (
         <p className="real-hint">
-          <Wallet size={16} aria-hidden="true" /> Works with MetaMask, MiniPay, Valora or any wallet in this
-          browser. You need {deposit} and a little CELO for gas.
+          <Wallet size={16} aria-hidden="true" /> Works with MetaMask or any other wallet in this browser. You
+          need {deposit} and a little CELO for gas.
         </p>
       ) : null}
     </div>
@@ -104,7 +104,7 @@ function problemOf(state: TabState, real: Real, deposit: string): Problem | unde
   if (real.walletProblem === "none") {
     return {
       title: "No wallet found in this browser.",
-      body: "Open this page inside MetaMask, MiniPay or Valora, or install a wallet extension. Practice mode needs none.",
+      body: "Open this page in the browser of a wallet app such as MetaMask, or install a wallet extension. Practice mode needs none.",
     };
   }
   if (real.walletProblem === "refused") {

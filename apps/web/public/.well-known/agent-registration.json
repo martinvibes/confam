@@ -7,6 +7,10 @@
     {
       "name": "web",
       "endpoint": "https://github.com/martinvibes/confam"
+    },
+    {
+      "name": "x402",
+      "endpoint": "https://confam-seller-production.up.railway.app/info"
     }
   ],
   "x402Support": true,
