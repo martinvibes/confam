@@ -1,7 +1,8 @@
 "use client";
 
-import { ChevronRight, LoaderCircle, TriangleAlert, Wallet, X } from "lucide-react";
+import { ArrowUpRight, ChevronRight, LoaderCircle, TriangleAlert, Wallet, X } from "lucide-react";
 import { type MouseEvent, useEffect, useRef } from "react";
+import { iconOf, notFound } from "@/lib/real/known-wallets";
 import type { WalletPicker, WalletProblem } from "./useWallet";
 
 const PROBLEMS: Record<WalletProblem, { title: string; body: string }> = {
@@ -40,6 +41,7 @@ export function WalletModal({ picker, needs }: { picker: WalletPicker; needs: st
     if (event.target === dialog.current) hide();
   };
   const said = problem ? PROBLEMS[problem] : undefined;
+  const others = notFound(options);
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a dialog; the click is only for its backdrop.
@@ -66,6 +68,7 @@ export function WalletModal({ picker, needs }: { picker: WalletPicker; needs: st
           <ul className="wallet-list">
             {options.map((option) => {
               const waiting = asking === option.id;
+              const icon = iconOf(option);
               return (
                 <li key={option.id}>
                   <button
@@ -75,9 +78,9 @@ export function WalletModal({ picker, needs }: { picker: WalletPicker; needs: st
                     disabled={asking !== undefined}
                     onClick={() => picker.choose(option)}
                   >
-                    {option.icon ? (
-                      // biome-ignore lint/performance/noImgElement: the icon is a data URI the wallet announced itself with.
-                      <img src={option.icon} alt="" width={40} height={40} />
+                    {icon ? (
+                      // biome-ignore lint/performance/noImgElement: the wallet's own icon, announced by it or served from this site.
+                      <img src={icon} alt="" width={40} height={40} />
                     ) : (
                       <span className="wallet-mark">
                         <Wallet size={20} aria-hidden="true" />
@@ -103,8 +106,8 @@ export function WalletModal({ picker, needs }: { picker: WalletPicker; needs: st
           <div className="wallet-empty">
             <Wallet size={22} aria-hidden="true" />
             <p>
-              <b>No wallet found in this browser.</b> Install a wallet extension, or open this page in the
-              browser of a wallet app, then come back. Practice mode needs no wallet.
+              <b>No wallet found in this browser.</b> Get one below, or open this page in the browser of a
+              wallet app. Practice mode needs no wallet.
             </p>
           </div>
         )}
@@ -122,6 +125,24 @@ export function WalletModal({ picker, needs }: { picker: WalletPicker; needs: st
               <b>{said.title}</b> {said.body}
             </span>
           </p>
+        ) : null}
+
+        {others.length > 0 && !asking ? (
+          <div className="wallet-others">
+            <h4>{options.length > 0 ? "Other wallets" : "Get a wallet"}</h4>
+            <ul>
+              {others.map((wallet) => (
+                <li key={wallet.name}>
+                  <a href={wallet.url} target="_blank" rel="noreferrer">
+                    {/* biome-ignore lint/performance/noImgElement: a small logo served from this site. */}
+                    <img src={wallet.icon} alt="" width={28} height={28} />
+                    <span>{wallet.name}</span>
+                    <ArrowUpRight size={14} aria-hidden="true" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
 
         <p className="wallet-modal-foot">The tab needs {needs} and a little CELO for gas.</p>
