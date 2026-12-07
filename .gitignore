@@ -35,3 +35,4 @@ contracts/broadcast/**/run-1*.json
 
 # Open tabs kept by the hosted seller when run locally
 .data/
+video/
