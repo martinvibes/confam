@@ -6,11 +6,15 @@
   "services": [
     {
       "name": "web",
-      "endpoint": "https://github.com/martinvibes/confam"
+      "endpoint": "https://confam.vercy.fun"
     },
     {
       "name": "x402",
       "endpoint": "https://confam-seller-production.up.railway.app/info"
+    },
+    {
+      "name": "source",
+      "endpoint": "https://github.com/martinvibes/confam"
     }
   ],
   "x402Support": true,
