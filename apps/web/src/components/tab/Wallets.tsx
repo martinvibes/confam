@@ -5,6 +5,7 @@ import type { PayIn, PayOut } from "@/lib/currencies";
 import { formatLocal, formatUsdt } from "@/lib/money";
 import type { TabState } from "@/lib/tab-machine";
 import { isOpen, unpaid } from "@/lib/tab-machine";
+import { TokenIcon } from "../TokenIcon";
 import { Amount, hundredths } from "./Amount";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -45,7 +46,10 @@ export function AgentWallet({ state, token, owner }: AgentWalletProps) {
       </div>
       <div className="wallet-amount">
         <Amount value={hundredths(state.wallet, 6)} />
-        <span className="unit">{token.id}</span>
+        <span className="unit">
+          <TokenIcon src={token.icon} size={20} />
+          {token.id}
+        </span>
       </div>
       <p>{line}</p>
       <span className="wallet-foot">
@@ -91,6 +95,10 @@ export function SellerWallet({ state, currency, perDollar, stale }: SellerWallet
       </div>
       <div className="wallet-amount">
         <Amount value={hundredths(state.received, currency.decimals)} sign={currency.sign} />
+        <span className="unit">
+          <TokenIcon src={currency.icon} size={20} />
+          {currency.id}
+        </span>
       </div>
       <p>{line}</p>
       <span className="wallet-foot" suppressHydrationWarning>

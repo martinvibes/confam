@@ -68,8 +68,8 @@ export function RealBar({ state, real, spend }: { state: TabState; real: Real; s
 
       {!real.account && !problem ? (
         <p className="real-hint">
-          <Wallet size={16} aria-hidden="true" /> Works with MetaMask or any other wallet in this browser. You
-          need {deposit} and a little CELO for gas.
+          <Wallet size={16} aria-hidden="true" /> Connect the wallet that holds your dollars on Celo. You need{" "}
+          {deposit} and a little CELO for gas.
         </p>
       ) : null}
     </div>
@@ -99,24 +99,6 @@ function problemOf(state: TabState, real: Real, deposit: string): Problem | unde
     return {
       title: "The seller's agent is out of gas money.",
       body: "It cannot settle a new tab until it is topped up, so none can open. Practice mode still works.",
-    };
-  }
-  if (real.walletProblem === "none") {
-    return {
-      title: "No wallet found in this browser.",
-      body: "Open this page in the browser of a wallet app such as MetaMask, or install a wallet extension. Practice mode needs none.",
-    };
-  }
-  if (real.walletProblem === "refused") {
-    return {
-      title: "The wallet was not connected.",
-      body: "You declined in your wallet. Nothing was shared.",
-    };
-  }
-  if (real.walletProblem === "failed") {
-    return {
-      title: "The wallet did not connect.",
-      body: "It may be busy with another request, or it could not switch to Celo. Open it and try again.",
     };
   }
   if (real.leftover > 0n) {

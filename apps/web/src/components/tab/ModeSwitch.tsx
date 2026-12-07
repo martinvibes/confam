@@ -10,8 +10,8 @@ interface ModeSwitchProps {
 }
 
 const MODES: { id: Mode; label: string; detail: string }[] = [
-  { id: "practice", label: "Practice", detail: "No money moves" },
   { id: "real", label: "Real money", detail: "Your wallet, Celo mainnet" },
+  { id: "practice", label: "Practice", detail: "No money moves" },
 ];
 
 /** Chooses between the tab that runs in the page and the one that moves the visitor's own dollars. */

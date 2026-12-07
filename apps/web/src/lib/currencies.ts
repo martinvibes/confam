@@ -1,20 +1,30 @@
 /**
  * What a buyer can pay in and what a seller can be paid in, on Celo.
  *
- * Tickers are written without the ₮ sign: the display typeface has no glyph for it.
+ * Tickers are written without the ₮ sign: the display typeface has no glyph for it. Each token is
+ * shown with its issuer's own icon, served from this site.
  */
+export const CELO_ICON = "/tokens/celo.svg";
 
 export const PAY_IN = [
   {
     id: "USDT",
+    icon: "/tokens/usdt.png",
     name: "Tether",
     address: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
     /** The dollar Textile trades against local currencies. Other dollars are swapped into it first. */
     bridge: true,
   },
-  { id: "USDC", name: "USD Coin", address: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C", bridge: false },
+  {
+    id: "USDC",
+    icon: "/tokens/usdc.svg",
+    name: "USD Coin",
+    address: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    bridge: false,
+  },
   {
     id: "USAT",
+    icon: "/tokens/usat.png",
     name: "Tether America",
     address: "0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771",
     bridge: false,
@@ -24,6 +34,7 @@ export const PAY_IN = [
 export const PAY_OUT = [
   {
     id: "cNGN",
+    icon: "/tokens/cngn.png",
     sign: "₦",
     name: "Naira",
     /** How the currency reads in a sentence: "paid in naira". */
@@ -34,6 +45,7 @@ export const PAY_OUT = [
   },
   {
     id: "IDRX",
+    icon: "/tokens/idrx.png",
     sign: "Rp",
     name: "Rupiah",
     word: "rupiah",
@@ -43,6 +55,7 @@ export const PAY_OUT = [
   },
   {
     id: "wARS",
+    icon: "/tokens/wars.png",
     sign: "AR$",
     name: "Peso",
     word: "pesos",
@@ -52,6 +65,7 @@ export const PAY_OUT = [
   },
   {
     id: "wBRL",
+    icon: "/tokens/wbrl.png",
     sign: "R$",
     name: "Real",
     word: "reais",

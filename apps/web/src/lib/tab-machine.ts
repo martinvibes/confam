@@ -176,7 +176,13 @@ export function tabReducer(state: TabState, action: TabAction): TabState {
   switch (action.type) {
     // Practice and real money never mix on one tab, so the mode only changes between tabs.
     case "mode":
-      if (!settled(state) || action.mode === state.mode) return state;
+      if (!settled(state)) return state;
+      // Already on real money: the only news can be the deposit, once the seller's menu is read.
+      if (action.mode === state.mode) {
+        return action.mode === "real" && action.deposit !== undefined && action.deposit !== state.deposit
+          ? { ...state, deposit: action.deposit }
+          : state;
+      }
       return action.mode === "practice"
         ? { ...initialTab, payIn: state.payIn, payOut: state.payOut }
         : // The demo seller is paid in naira, and the wallet is empty until one is connected.
@@ -338,3 +344,13 @@ export function tabReducer(state: TabState, action: TabAction): TabState {
       return clear(state);
   }
 }
+
+/** What a real tab holds until the seller's menu says otherwise: eight requests and a little spare. */
+export const REAL_DEPOSIT = 1_200_000n;
+
+/** How the page starts: on real money, before a wallet is connected or the seller's menu is read. */
+export const realTab: TabState = tabReducer(initialTab, {
+  type: "mode",
+  mode: "real",
+  deposit: REAL_DEPOSIT,
+});

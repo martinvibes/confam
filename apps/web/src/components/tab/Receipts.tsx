@@ -2,7 +2,9 @@
 
 import { ArrowUpRight } from "lucide-react";
 import { explorerTransaction } from "@/lib/config";
+import { CELO_ICON } from "@/lib/currencies";
 import type { Receipt, ReceiptStep } from "@/lib/tab-machine";
+import { TokenIcon } from "../TokenIcon";
 
 const WHAT: Record<ReceiptStep, { label: string; by: string }> = {
   deposit: { label: "Deposit onto the tab", by: "Your wallet" },
@@ -18,7 +20,10 @@ export function Receipts({ receipts }: { receipts: Receipt[] }) {
   if (receipts.length === 0) return null;
   return (
     <div className="receipts">
-      <h3>On Celo mainnet</h3>
+      <h3>
+        <TokenIcon src={CELO_ICON} size={18} />
+        On Celo mainnet
+      </h3>
       <ol>
         {receipts.map((receipt) => (
           <li key={receipt.hash}>

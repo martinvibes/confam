@@ -6,15 +6,14 @@ import { payIn } from "@/lib/currencies";
 import { formatLocal, formatUsdt } from "@/lib/money";
 import { type Blocker, blocker, depositFor, ordersFrom } from "@/lib/real/plan";
 import { readSeller, requestSettlement, type SellerInfo, type TokenPath } from "@/lib/real/seller";
-import { connect, type Eip1193, injected, refused, watch } from "@/lib/real/wallet";
-import { remaining, type TabAction, type TabState, unpaid } from "@/lib/tab-machine";
+import { refused, watch } from "@/lib/real/wallet";
+import { REAL_DEPOSIT, remaining, type TabAction, type TabState, unpaid } from "@/lib/tab-machine";
 import type { useToast } from "../Toasts";
 import { BURST } from "./usePractice";
+import { useWallet, type WalletPicker } from "./useWallet";
 
 type RealTab = import("@/lib/real/session").RealTab;
 
-/** What is on a real tab until the seller's menu has been read. */
-const DEFAULT_DEPOSIT = 1_200_000n;
 const ONE_DOLLAR = 1_000_000n;
 /** When the agent usually reaches each step of a settlement. The page cannot see inside the run. */
 const SWAP_AFTER_MS = 3_500;
@@ -30,9 +29,8 @@ export type SellerState =
 export interface Real {
   seller: SellerState;
   account?: Address;
-  connecting: boolean;
-  /** Why the wallet cannot be used: there is none, or it said no. */
-  walletProblem?: "none" | "refused" | "failed";
+  /** Choosing and connecting a wallet. */
+  picker: WalletPicker;
   /** Why the connected wallet cannot open this tab. */
   blocker?: Blocker;
   /** What is still on a tab this wallet opened on an earlier visit and never closed. Zero when there is none. */
@@ -42,7 +40,6 @@ export interface Real {
   canOpen: boolean;
   /** Switches the page to real money, reading the seller's menu first. */
   enter(): void;
-  connect(): void;
   disconnect(): void;
   closeLeftover(): void;
 }
@@ -66,9 +63,8 @@ export function useReal(
 ): Real {
   const on = state.mode === "real";
   const [seller, setSeller] = useState<SellerState>({ status: "unknown" });
-  const [wallet, setWallet] = useState<{ provider: Eip1193; account: Address }>();
-  const [connecting, setConnecting] = useState(false);
-  const [walletProblem, setWalletProblem] = useState<Real["walletProblem"]>();
+  const picker = useWallet();
+  const wallet = picker.wallet;
   const [gas, setGas] = useState<bigint>();
   const [leftover, setLeftover] = useState(0n);
   const [closingLeftover, setClosingLeftover] = useState(false);
@@ -99,32 +95,25 @@ export function useReal(
       dispatch({
         type: "mode",
         mode: "real",
-        deposit: read ? depositFor(read.menu, BURST) : DEFAULT_DEPOSIT,
+        deposit: read ? depositFor(read.menu, BURST) : REAL_DEPOSIT,
       });
     });
   }, [loadSeller, dispatch]);
 
+  const forget = picker.disconnect;
+  // The page starts on real money, so the seller is read as soon as that is the mode.
+  const unread = on && seller.status === "unknown";
+  useEffect(() => {
+    if (unread) enter();
+  }, [unread, enter]);
+
   const disconnect = useCallback(() => {
-    setWallet(undefined);
+    forget();
     setGas(undefined);
     setLeftover(0n);
     tab.current = undefined;
     dispatch({ type: "wallet", balance: 0n });
-  }, [dispatch]);
-
-  const connectWallet = useCallback(() => {
-    const found = injected();
-    if (!found) {
-      setWalletProblem("none");
-      return;
-    }
-    setConnecting(true);
-    setWalletProblem(undefined);
-    connect(found)
-      .then((address) => setWallet({ provider: found, account: address }))
-      .catch((error) => setWalletProblem(refused(error) ? "refused" : "failed"))
-      .finally(() => setConnecting(false));
-  }, []);
+  }, [forget, dispatch]);
 
   // A wallet that changes account or network under an open page is a different wallet.
   useEffect(() => (provider ? watch(provider, disconnect) : undefined), [provider, disconnect]);
@@ -329,14 +318,12 @@ export function useReal(
   return {
     seller,
     account,
-    connecting,
-    walletProblem,
+    picker,
     blocker: cannot,
     leftover,
     closingLeftover,
     canOpen: Boolean(account) && seller.status === "ready" && gas !== undefined && !cannot && leftover === 0n,
     enter,
-    connect: connectWallet,
     disconnect,
     closeLeftover,
   };

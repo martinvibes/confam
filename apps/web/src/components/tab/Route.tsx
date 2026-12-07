@@ -2,15 +2,14 @@
 
 import { type PayIn, type PayOut, payIn, routeFor } from "@/lib/currencies";
 import type { PayStep, TabState } from "@/lib/tab-machine";
+import { TokenIcon } from "../TokenIcon";
 
 type LegState = "idle" | "now" | "done";
 
-function Token({ mark, label, state }: { mark: string; label: string; state: LegState }) {
+function Token({ icon, label, state }: { icon: string; label: string; state: LegState }) {
   return (
     <span className="tok" data-state={state}>
-      <i className="coin" aria-hidden="true">
-        {mark}
-      </i>
+      <TokenIcon src={icon} size={22} />
       {label}
     </span>
   );
@@ -38,17 +37,18 @@ export function Route({ state, token, currency }: { state: TabState; token: PayI
     <p className="route">
       The agent pays in{" "}
       <span className="keep">
-        <Token mark="$" label={token.id} state={at("claim")} />.
+        <Token icon={token.icon} label={token.id} state={at("claim")} />.
       </span>{" "}
       {swapped ? (
         <>
-          The seller's account swaps it to <Token mark="$" label={payIn("USDT").id} state={at("swap")} /> in a
-          Uniswap pool, then sells that for{" "}
+          The seller's account swaps it to{" "}
+          <Token icon={payIn("USDT").icon} label={payIn("USDT").id} state={at("swap")} /> in a Uniswap pool,
+          then sells that for{" "}
         </>
       ) : (
         <>The seller's account sells it for </>
       )}
-      <Token mark={currency.sign} label={currency.word} state={at("sell")} /> on Textile FX.
+      <Token icon={currency.icon} label={currency.word} state={at("sell")} /> on Textile FX.
     </p>
   );
 }

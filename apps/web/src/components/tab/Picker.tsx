@@ -1,11 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { TokenIcon } from "../TokenIcon";
 
 export interface PickerOption<Id extends string> {
   id: Id;
-  /** A one or two character mark for the coin, such as "$" or "₦". */
-  mark: string;
+  /** Where the token's icon is served from. */
+  icon: string;
   label: string;
   detail?: string;
 }
@@ -49,9 +50,7 @@ export function Picker<Id extends string>({
             disabled={locked && option.id !== value}
             onClick={() => onChange(option.id)}
           >
-            <i className="coin" aria-hidden="true">
-              {option.mark}
-            </i>
+            <TokenIcon src={option.icon} />
             {option.label}
             {option.detail ? <small>{option.detail}</small> : null}
           </button>

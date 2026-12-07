@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   initialTab,
   MINIMUM_PAYOUT,
+  realTab,
   remaining,
   spotlight,
   stageOf,
@@ -263,6 +264,25 @@ describe("a tab with real money", () => {
     expect(state.wallet).toBe(0n);
     expect(state.deposit).toBe(1_200_000n);
     expect(state.receipts).toEqual([]);
+  });
+
+  it("is how the page starts: real money, an empty wallet, nothing sent", () => {
+    expect(realTab.mode).toBe("real");
+    expect(realTab.phase).toBe("idle");
+    expect(realTab.wallet).toBe(0n);
+    expect(realTab.payOut).toBe("cNGN");
+    expect(realTab).toEqual(run([real]));
+  });
+
+  it("takes the deposit from the seller's menu once it has been read", () => {
+    const state = tabReducer(realTab, { type: "mode", mode: "real", deposit: 1_700_000n });
+    expect(state.deposit).toBe(1_700_000n);
+    expect(state.mode).toBe("real");
+  });
+
+  it("keeps the deposit of an open tab whatever the menu says later", () => {
+    const state = run([...opened, { type: "mode", mode: "real", deposit: 1_700_000n }]);
+    expect(state.deposit).toBe(1_200_000n);
   });
 
   it("shows what the connected wallet really holds", () => {

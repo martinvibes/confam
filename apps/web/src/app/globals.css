@@ -690,6 +690,9 @@
     animation: rise 260ms var(--ease) both;
   }
   .receipts h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--ink-mute);
@@ -825,9 +828,164 @@
     font-size: 0.66rem;
     letter-spacing: -0.04em;
   }
-  .pick[aria-checked="true"] .coin {
-    background: var(--on-gold);
+  /* Choosing a wallet */
+  .wallet-modal {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    padding: 0;
+    width: min(27rem, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    overflow: visible;
+  }
+  .wallet-modal::backdrop {
+    background: rgb(5 8 15 / 0.74);
+    backdrop-filter: blur(6px);
+  }
+  .wallet-modal[open] .wallet-modal-box {
+    animation: rise 220ms var(--ease) both;
+  }
+  .wallet-modal-box {
+    display: grid;
+    gap: 16px;
+    padding: 22px;
+    border-radius: 20px;
+    background: var(--surface);
+    border: 1.5px solid var(--hard);
+    box-shadow: 8px 8px 0 var(--hard);
+  }
+  .wallet-modal-box header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .wallet-modal-box h3 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: -0.03em;
+  }
+  .wallet-modal-lede,
+  .wallet-modal-foot {
+    color: var(--ink-soft);
+    font-size: 0.92rem;
+    line-height: 1.55;
+  }
+  .wallet-modal-foot {
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-mute);
+    font-size: 0.85rem;
+  }
+  .wallet-list {
+    display: grid;
+    gap: 10px;
+  }
+  .wallet-option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 12px 14px 12px 12px;
+    border-radius: 14px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface-2);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      transform 150ms var(--ease),
+      box-shadow 150ms ease,
+      border-color 200ms ease;
+  }
+  .wallet-option:not(:disabled):hover {
+    border-color: var(--gold);
+    transform: translate(-2px, -2px);
+    box-shadow: 4px 4px 0 var(--hard);
+  }
+  .wallet-option:disabled {
+    cursor: default;
+  }
+  .wallet-option:disabled:not([data-waiting="true"]) {
+    opacity: 0.45;
+  }
+  .wallet-option[data-waiting="true"] {
+    border-color: var(--gold);
+  }
+  .wallet-option img,
+  .wallet-mark {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+  }
+  .wallet-mark {
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--gold) 16%, transparent);
     color: var(--gold);
+  }
+  .wallet-name {
+    display: grid;
+    gap: 2px;
+  }
+  .wallet-name b {
+    font-weight: 650;
+  }
+  .wallet-name small {
+    color: var(--ink-mute);
+    font-size: 0.82rem;
+  }
+  .wallet-option > svg {
+    color: var(--ink-mute);
+  }
+  .wallet-option[data-waiting="true"] > svg {
+    color: var(--gold);
+  }
+  .wallet-cancel {
+    justify-self: start;
+  }
+  .wallet-empty,
+  .wallet-modal-problem {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px;
+    border-radius: 14px;
+    font-size: 0.92rem;
+    line-height: 1.55;
+    color: var(--ink-soft);
+  }
+  .wallet-empty {
+    border: 1.5px dashed var(--line-strong);
+  }
+  .wallet-empty svg,
+  .wallet-modal-problem svg {
+    margin-top: 2px;
+    color: var(--gold);
+  }
+  .wallet-empty b,
+  .wallet-modal-problem b {
+    color: var(--ink);
+  }
+  .wallet-modal-problem {
+    background: color-mix(in srgb, var(--gold) 9%, transparent);
+    border: 1px solid color-mix(in srgb, var(--gold) 38%, transparent);
+    animation: rise 220ms var(--ease) both;
+  }
+
+  /* A token's own icon. Round, whatever shape the issuer drew it in. */
+  img.coin {
+    display: block;
+    object-fit: cover;
+    background: #fff;
+  }
+  .pick[aria-checked="true"] .coin {
+    box-shadow: 0 0 0 1.5px var(--hard);
   }
 
   /* The stage: agent's wallet, the tab, seller's wallet */
@@ -894,6 +1052,9 @@
     opacity: 0.8;
   }
   .wallet-amount .unit {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-family: var(--font-sans);
     font-size: 0.85rem;
     font-weight: 650;
@@ -1194,7 +1355,6 @@
   .tok .coin {
     width: 22px;
     height: 22px;
-    font-size: 0.56rem;
   }
   .tok[data-state="now"] {
     border-color: var(--gold);

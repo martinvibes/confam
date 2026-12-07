@@ -7,9 +7,9 @@ import { noticeText } from "@/lib/messages";
 import { formatLocal, formatUsdt } from "@/lib/money";
 import { costOf, ordersFrom } from "@/lib/real/plan";
 import {
-  initialTab,
   MINIMUM_PAYOUT,
   type Mode,
+  realTab,
   remaining,
   spotlight,
   stageOf,
@@ -29,12 +29,13 @@ import { Steps } from "./Steps";
 import { TabSlip } from "./TabSlip";
 import { BURST, usePractice } from "./usePractice";
 import { useReal } from "./useReal";
+import { WalletModal } from "./WalletModal";
 import { AgentWallet, SellerWallet } from "./Wallets";
 
-const PAY_IN_OPTIONS = PAY_IN.map((token) => ({ id: token.id, mark: "$", label: token.id }));
+const PAY_IN_OPTIONS = PAY_IN.map((token) => ({ id: token.id, icon: token.icon, label: token.id }));
 const PAY_OUT_OPTIONS = PAY_OUT.map((currency) => ({
   id: currency.id,
-  mark: currency.sign,
+  icon: currency.icon,
   label: currency.name,
   detail: currency.id,
 }));
@@ -46,7 +47,7 @@ const REAL_PAY_OUT = PAY_OUT_OPTIONS.filter((option) => option.id === "cNGN");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function TabStory() {
-  const [state, dispatch] = useReducer(tabReducer, initialTab);
+  const [state, dispatch] = useReducer(tabReducer, realTab);
   const rate = useRate();
   const notify = useToast();
   const latest = useRef(state);
@@ -186,21 +187,8 @@ export function TabStory() {
             ) : null}
 
             {(stage === "open" || stage === "done") && isReal && !real.account ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={real.connecting}
-                onClick={real.connect}
-              >
-                {real.connecting ? (
-                  <>
-                    <LoaderCircle size={17} className="animate-spin" aria-hidden="true" /> Connecting
-                  </>
-                ) : (
-                  <>
-                    <Wallet size={17} aria-hidden="true" /> Connect a wallet
-                  </>
-                )}
+              <button type="button" className="btn btn-primary" onClick={real.picker.show}>
+                <Wallet size={17} aria-hidden="true" /> Connect a wallet
               </button>
             ) : null}
 
@@ -279,6 +267,7 @@ export function TabStory() {
       </div>
 
       {isReal ? <Receipts receipts={state.receipts} /> : null}
+      {isReal ? <WalletModal picker={real.picker} needs={usd(state.deposit)} /> : null}
 
       <p className="tab-note">
         {isReal
